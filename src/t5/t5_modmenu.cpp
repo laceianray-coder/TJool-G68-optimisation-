@@ -8,6 +8,7 @@
 // Everything runs on the main thread, between frames, straight on the server's entities.
 #include "t5_modmenu.h"
 #include "t5_camo.h"
+#include "t5_touch.h"
 
 #include <bgame/bg_local.h>
 #include <bgame/bg_weapons.h>
@@ -85,7 +86,7 @@ enum Id
     KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
     THIRD, SAVE_POS, LOAD_POS,
     GO_ZOMBIES, ZM_PERK, ZM_ALL_PERKS, ZM_ROUND, ZM_POWERUP,
-    GO_SETTINGS_A54, A54_APPLY_FIX, A54_FPS, A54_SHADOW, A54_VIEWDIST, A54_OPACITY, A54_EDIT_TOUCH,
+    GO_SETTINGS_A54, A54_APPLY_FIX, A54_FPS, A54_SHADOW, A54_FX, A54_VIEWDIST, A54_CODM, A54_OPACITY, A54_EDIT_TOUCH,
     GIVE_WEAPON = 1000,
 };
 
@@ -131,6 +132,9 @@ const char *OnOff(bool b) { return b ? "ON" : "OFF"; }
 
 // Dvars read and flipped whatever their type: cg_thirdPerson is an int (0-2), not a bool, and
 // Dvar_GetBool on it asserted and then crashed reading a missing string.
+int DvarInt(const char *n, int fb = 0) { const dvar_t *d = Dvar_FindVar(n); return !d ? fb : d->type == DVAR_TYPE_INT ? d->current.integer : d->type == DVAR_TYPE_FLOAT ? (int)d->current.value : d->type == DVAR_TYPE_BOOL ? (d->current.enabled ? 1 : 0) : fb; }
+float DvarFloat(const char *n, float fb = 0.0f) { const dvar_t *d = Dvar_FindVar(n); return !d ? fb : d->type == DVAR_TYPE_FLOAT ? d->current.value : d->type == DVAR_TYPE_INT ? (float)d->current.integer : d->type == DVAR_TYPE_BOOL ? (d->current.enabled ? 1.0f : 0.0f) : fb; }
+void DvarSetAny(const char *n, float v) { const dvar_t *d = Dvar_FindVar(n); if (!d) return; if (d->type == DVAR_TYPE_BOOL) Dvar_SetBoolByName(n, v != 0.0f); else if (d->type == DVAR_TYPE_INT) Dvar_SetIntByName(n, (int)v); else if (d->type == DVAR_TYPE_FLOAT) Dvar_SetFloatByName(n, v); }
 bool DvarOn(const char *name)
 {
     const dvar_t *d = Dvar_FindVar(name);
@@ -258,16 +262,14 @@ void Build(gentity_s *ent)
     switch (s_page)
     {
     case MAIN:
-        add("⚙ A54 & Performance Settings", ">", GO_SETTINGS_A54);
-        add("📱 In-Game Touch Layout Editor", "", A54_EDIT_TOUCH);
-        if (ent) add("Player", ">", GO_PLAYER);
-        add("Weapons", ">", GO_WEAPONS);
-        add("Game", ">", GO_GAME);
-        add("View and position", ">", GO_VIEW);
+        add("A54 & Performance Settings", ">", GO_SETTINGS_A54);
+        add("In-Game Touch Layout Editor", "", A54_EDIT_TOUCH);
+        if (ent) {
+            add("Player", ">", GO_PLAYER); add("Weapons", ">", GO_WEAPONS); add("Game", ">", GO_GAME); add("View and position", ">", GO_VIEW);
 #ifdef KISAK_SP
-        if (Com_IsZombieMap(Dvar_GetString("mapname")))
-            add("Zombies", ">", GO_ZOMBIES);
+            if (Com_IsZombieMap(Dvar_GetString("mapname"))) add("Zombies", ">", GO_ZOMBIES);
 #endif
+        }
         add("Close", "", CLOSE);
         break;
     case PLAYER:
@@ -344,15 +346,20 @@ void Build(gentity_s *ent)
         add("Go to saved position", s_havePos ? "" : "(none)", LOAD_POS);
         add("Back", "", BACK);
         break;
-    case SETTINGS_A54:
-        add("Galaxy A54 Stutter-Fix (Apply)", "", A54_APPLY_FIX);
-        add("Target Frame Rate", Dvar_GetInt("com_maxfps") == 0 ? "Unlimited" : (std::to_string(Dvar_GetInt("com_maxfps")) + " FPS"), A54_FPS);
-        add("Dynamic Shadows", Dvar_GetBool("sm_enable") ? "ON" : "OFF (Fast)", A54_SHADOW);
-        add("View Distance", Dvar_GetInt("t5_viewDistance") == 0 ? "Full" : std::to_string(Dvar_GetInt("t5_viewDistance")), A54_VIEWDIST);
-        add("Touch Buttons Opacity", std::to_string(int(Dvar_GetFloat("bo1_touch_opacity") * 100)) + "%%", A54_OPACITY);
+    case SETTINGS_A54: {
+        const int fps = DvarInt("com_maxfps", 40), dist = DvarInt("t5_viewDistance", 0);
+        const int fx = (int)(DvarFloat("fx_density", 1.0f) * 100.0f + 0.5f), op = (int)(DvarFloat("bo1_touch_opacity", 0.45f) * 100.0f + 0.5f);
+        add("Apply A54 Anti-Stutter (40 FPS)", "", A54_APPLY_FIX);
+        add("Target Frame Rate", fps == 0 ? "Unlimited" : (std::to_string(fps) + " FPS"), A54_FPS);
+        add("Dynamic Shadows", OnOff(DvarOn("sm_enable")), A54_SHADOW);
+        add("Effects Density", std::to_string(fx) + "%", A54_FX);
+        add("View Distance", dist == 0 ? "Full" : std::to_string(dist), A54_VIEWDIST);
+        add("CODM Extra Controls", OnOff(DvarOn("bo1_touch_adsfire") || DvarOn("bo1_touch_prone")), A54_CODM);
+        add("Touch Opacity", std::to_string(op) + "%", A54_OPACITY);
         add("Edit Touch Layout Now", "", A54_EDIT_TOUCH);
         add("Back", "", BACK);
         break;
+    }
     }
     if (s_cursor >= (int)s_rows.size()) s_cursor = (int)s_rows.size() - 1;
     if (s_cursor < 0) s_cursor = 0;
@@ -417,17 +424,22 @@ void Activate(gentity_s *ent, int id, int dir)
     {
     case GO_SETTINGS_A54: Go(SETTINGS_A54); return;
     case A54_APPLY_FIX:
-        Dvar_SetInt("com_maxfps", 40); Dvar_SetInt("r_picmip", 2); Dvar_SetBool("sm_enable", false); Dvar_SetBool("r_dof_enable", false); Dvar_SetBool("r_glow", false); Dvar_SetBool("fx_marks", false); Dvar_SetInt("r_aaSamples", 1); Dvar_SetInt("r_texFilterAnisoMax", 2); Dvar_SetInt("r_lodScaleRigid", 2); Dvar_SetInt("cg_brass", 0); Dvar_SetInt("ragdoll_max_simulating", 0); Dvar_SetInt("r_foliage", 0); Dvar_SetInt("t5_viewDistance", 2000); Dvar_SetFloat("fx_density", 0.35f);
-        Notice("A54 Anti-Stutter Applied! (40 FPS, Low Overhead)"); return;
-    case A54_FPS: { const int f[] = { 30, 40, 45, 60, 0 }; int cur = Dvar_GetInt("com_maxfps"), idx = 1; for (int i = 0; i < 5; ++i) if (f[i] == cur) { idx = i; break; } idx = (idx + (dir < 0 ? 4 : 1)) % 5; Dvar_SetInt("com_maxfps", f[idx]); Notice(f[idx] == 0 ? "FPS: Uncapped" : ("FPS Limit: " + std::to_string(f[idx]))); return; }
-    case A54_SHADOW: { bool cur = Dvar_GetBool("sm_enable"); Dvar_SetBool("sm_enable", !cur); Notice(std::string("Shadows: ") + (!cur ? "ON" : "OFF")); return; }
-    case A54_VIEWDIST: { const int d[] = { 1200, 2000, 3500, 6000, 0 }; int cur = Dvar_GetInt("t5_viewDistance"), idx = 1; for (int i = 0; i < 5; ++i) if (d[i] == cur) { idx = i; break; } idx = (idx + (dir < 0 ? 4 : 1)) % 5; Dvar_SetInt("t5_viewDistance", d[idx]); Notice("View Distance: " + (d[idx] == 0 ? "Full" : std::to_string(d[idx]))); return; }
-    case A54_OPACITY: { float cur = Dvar_GetFloat("bo1_touch_opacity") + (dir < 0 ? -0.15f : 0.15f); if (cur > 1.0f) cur = 0.25f; if (cur < 0.25f) cur = 1.0f; Dvar_SetFloat("bo1_touch_opacity", cur); Notice("Touch Opacity: " + std::to_string(int(cur * 100)) + "%%"); return; }
+        DvarSetAny("com_maxfps", 40.0f); DvarSetAny("r_picmip_manual", 1.0f); DvarSetAny("r_picmip", 2.0f); DvarSetAny("r_picmip_bump", 3.0f); DvarSetAny("r_picmip_spec", 3.0f);
+        DvarSetAny("sm_enable", 0.0f); DvarSetAny("r_dof_enable", 0.0f); DvarSetAny("r_glow", 0.0f); DvarSetAny("fx_marks", 0.0f); DvarSetAny("r_aaSamples", 1.0f);
+        DvarSetAny("r_texFilterAnisoMax", 2.0f); DvarSetAny("r_lodScaleRigid", 2.0f); DvarSetAny("r_lodScaleSkinned", 2.0f); DvarSetAny("cg_brass", 0.0f);
+        DvarSetAny("ragdoll_max_simulating", 0.0f); DvarSetAny("t5_viewDistance", 2000.0f); DvarSetAny("fx_density", 0.35f);
+        Notice("A54 Anti-Stutter Applied (40 FPS, Mali-G68 Tuned)"); return;
+    case A54_FPS: { const int f[] = { 30, 40, 45, 60, 0 }; int cur = DvarInt("com_maxfps", 40), idx = 1; for (int i=0;i<5;++i) if (f[i]==cur){idx=i;break;} idx=(idx+(dir<0?4:1))%5; DvarSetAny("com_maxfps", (float)f[idx]); Notice(f[idx]==0?"FPS: Unlimited":"FPS Limit: "+std::to_string(f[idx])); return; }
+    case A54_SHADOW: { bool c = DvarOn("sm_enable"); DvarSetAny("sm_enable", c ? 0.0f : 1.0f); Notice(std::string("Shadows: ") + (c ? "OFF" : "ON")); return; }
+    case A54_FX: { const float v[]={0.35f,0.6f,1.0f}; float c=DvarFloat("fx_density",1.0f); int i=c<0.45f?0:(c<0.8f?1:2); i=(i+(dir<0?2:1))%3; DvarSetAny("fx_density",v[i]); Notice("Effects Density: "+std::to_string((int)(v[i]*100.0f))+"%"); return; }
+    case A54_VIEWDIST: { const int d[]={1200,2000,3500,6000,0}; int c=DvarInt("t5_viewDistance",0), idx=1; for(int i=0;i<5;++i) if(d[i]==c){idx=i;break;} idx=(idx+(dir<0?4:1))%5; DvarSetAny("t5_viewDistance",(float)d[idx]); Notice("View Distance: "+(d[idx]==0?"Full":std::to_string(d[idx]))); return; }
+    case A54_CODM: { bool on=!(DvarOn("bo1_touch_adsfire")||DvarOn("bo1_touch_prone")); DvarSetAny("bo1_touch_adsfire",on?1.0f:0.0f); DvarSetAny("bo1_touch_prone",on?1.0f:0.0f); DvarSetAny("bo1_touch_sticks",on?1.0f:0.0f); Notice(std::string("CODM Extra Controls: ")+(on?"ON":"OFF")); return; }
+    case A54_OPACITY: { float c=DvarFloat("bo1_touch_opacity",0.45f)+(dir<0?-0.15f:0.15f); if(c>1.0f)c=0.25f; if(c<0.25f)c=1.0f; DvarSetAny("bo1_touch_opacity",c); Notice("Touch Opacity: "+std::to_string((int)(c*100.0f+0.5f))+"%"); return; }
     case A54_EDIT_TOUCH: s_open = false; BO1Touch_StartEdit(); return;
-    case GO_PLAYER: Go(PLAYER); return;
-    case GO_WEAPONS: Go(WEAPONS); return;
-    case GO_GAME: Go(GAME); return;
-    case GO_VIEW: Go(VIEW); return;
+    case GO_PLAYER: if (!ent) return; Go(PLAYER); return;
+    case GO_WEAPONS: if (!ent) return; Go(WEAPONS); return;
+    case GO_GAME: if (!ent) return; Go(GAME); return;
+    case GO_VIEW: if (!ent) return; Go(VIEW); return;
     case GO_GIVE: s_giveFirst = 1; Go(GIVE); return;
 #ifdef KISAK_SP
     case GO_ZOMBIES:
@@ -574,7 +586,6 @@ void Activate(gentity_s *ent, int id, int dir)
 void Choose(int dir)
 {
     gentity_s *ent = HostPlayer();
-    if (!ent) { s_open = false; return; }
     Build(ent);
     if (s_cursor < (int)s_rows.size())
         Activate(ent, s_rows[s_cursor].id, dir);
@@ -607,12 +618,7 @@ void T5_ModMenu_Toggle()
     if (s_open) { s_open = false; return; }
     if (!Installed())
         return;   // not installed: the combo and the command do nothing
-    if (!HostPlayer())
-    {
-        Notice(com_sv_running && com_sv_running->current.enabled ? "Jool Menu: not available here"
-                                                                  : "Jool Menu: only in your own game (solo or as host)");
-        return;
-    }
+    // A54 settings available in any match
     s_open = true;
     Go(MAIN);
 }
@@ -701,8 +707,6 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     (void)localClientNum;
     RegisterCommand();
     gentity_s *ent = HostPlayer();
-    if (!ent)
-        s_open = false;
     if (ent && s_infiniteAmmo && Sys_Milliseconds() - s_ammoAt > 300)
     {
         s_ammoAt = Sys_Milliseconds();

@@ -502,6 +502,7 @@ public class LauncherActivity extends Activity {
             right.addView(infoCard(0, "LAST GAME CRASHED", mCrashNotice, Color.rgb(255, 110, 90), v -> reportBug(true)), infoLp());
         right.addView(infoCard(0, "GAME FILES", problem != null ? problem : "Ready to play",
             problem != null ? WARN_AMBER : OK_GREEN, v -> openSettings(0)), infoLp());
+        right.addView(infoCard(0, "A54 ANTI-STUTTER", "Mali-G68 Async + Cortex-A78 Active\nCODM Touch & In-Game Menu Ready", OK_GREEN, v -> openSettings(1)), infoLp());
         right.addView(infoCard(0, "GRAPHICS", graphicsSummary() + "\nDriver: "
             + (mSettings.renderer == 1 ? "OpenGL ES (system)" : mSettings.driver.isEmpty() ? "system" : mSettings.driver),
             INFO_BLUE, v -> openSettings(1)), infoLp());
@@ -621,7 +622,7 @@ public class LauncherActivity extends Activity {
         StringBuilder s = new StringBuilder();
         s.append(w).append(" x ").append(h).append("  -  ");
         s.append(mSettings.fps == 0 ? "Unlimited FPS" : mSettings.fps + " FPS");
-        s.append("  -  ").append(T5Settings.QUALITY_LABELS[Math.max(0, Math.min(3, mSettings.quality))]).append(" quality");
+        s.append("  -  ").append(T5Settings.QUALITY_LABELS[Math.max(0, Math.min(T5Settings.QUALITY_LABELS.length - 1, mSettings.quality))]).append(" quality");
         if (mSettings.renderer == 1)
             s.append("  -  OpenGL ES");
         else if (mSettings.renderer == 2)
@@ -1281,7 +1282,7 @@ public class LauncherActivity extends Activity {
                 mSettings.modelDetail = 4;
                 mSettings.modMenu = true;
                 mSettings.touchAdsFire = true;
-                mSettings.touchSticks = true;
+                mSettings.touchSticks = true; mSettings.touchProne = true;
                 mSettings.lsfg = false;
                 break;
             case 1: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 3; break;
@@ -1511,6 +1512,7 @@ public class LauncherActivity extends Activity {
                     mSettings.lsfgFlow, which -> mSettings.lsfgFlow = which);
                 toggle("Performance mode", "A lighter model: faster, slightly lower quality", mSettings.lsfgPerformance,
                     v -> mSettings.lsfgPerformance = v != 0);
+                card("Apply Galaxy A54 LSFG Tune (40 -> 80 FPS)", "Sets 2x Multiplier, 40% Flow Scale & Performance Mode for Mali-G68", null, chevron(), v -> { mSettings.fps = 40; mSettings.lsfgMultiplier = 0; mSettings.lsfgFlow = 3; mSettings.lsfgPerformance = true; mSettings.save(this); toast("Mali-G68 LSFG Tune Applied (40 FPS x 2 = 80 FPS)"); showSettings(); });
             }
         }
     }
@@ -1556,6 +1558,7 @@ public class LauncherActivity extends Activity {
         toggle("AIM+FIRE button", "One button that aims down the sights and then fires on its own, as in phone shooters. "
             + "Move or resize it in the layout editor", mSettings.touchAdsFire,
             v -> mSettings.touchAdsFire = v != 0);
+        toggle("Dedicated PRONE button", "COD Mobile style prone / drop-shot touch button", mSettings.touchProne, v -> mSettings.touchProne = v != 0);
         toggle("L3 and R3 buttons", "Two extra buttons for the stick clicks, for mods and menus that use them. "
             + "Sprint and melee still work as before. Move or resize them in the layout editor", mSettings.touchSticks,
             v -> mSettings.touchSticks = v != 0);

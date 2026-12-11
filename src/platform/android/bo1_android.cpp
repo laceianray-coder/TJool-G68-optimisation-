@@ -24,6 +24,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <sys/mman.h>
@@ -647,6 +648,10 @@ void bo1_android_init(int *argc, char **argv)
                 mesa.c_str());
         ReportShaderCache("avvio");
     }
+    cpu_set_t cpuset; CPU_ZERO(&cpuset);
+    for (int c = 4; c < 8; ++c) CPU_SET(c, &cpuset);
+    if (sched_setaffinity(0, sizeof(cpu_set_t), &cpuset) == 0)
+        LogI("Exynos 1380: bound engine thread to Cortex-A78 cores (4-7)");
     setenv("T5JOOL_HOME", g_home.c_str(), 1);
     LoadCustomDriver();
 }

@@ -40,7 +40,7 @@ extern "C" void bo1_inject_mouse_delta(int dx, int dy); // sdl_user32.cpp (dentr
 namespace
 {
 const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth,
-    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks;
+    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks, *bo1_touch_prone, *bo1_touch_deadzone, *bo1_touch_stick_sens;
 
 enum Role
 {
@@ -70,6 +70,7 @@ enum Icon
     ICON_ADSFIRE, // T5Jool: aim and fire with one finger (as on phone shooters)
     ICON_L3,      // T5Jool: optional stick clicks (bo1_touch_sticks), a ring with the label drawn over it
     ICON_R3,
+    ICON_PRONE,
     ICON_COUNT
 };
 
@@ -109,6 +110,7 @@ const Button s_buttons[] = {
     // T5Jool: optional L3 / R3 (bo1_touch_sticks). Added at the end so saved layouts keep their indices.
     { ICON_L3, XINPUT_GAMEPAD_LEFT_THUMB, 0, -250, 470, 30, false, false },
     { ICON_R3, XINPUT_GAMEPAD_RIGHT_THUMB, 0, 500, 230, 30, false, false },
+    { ICON_PRONE, XINPUT_GAMEPAD_B, 4, 150, 420, 34, false, false },
 };
 const int BUTTON_COUNT = (int)(sizeof(s_buttons) / sizeof(s_buttons[0]));
 
@@ -305,8 +307,10 @@ void StickHint(float *x, float *y)
 // T5Jool: AIM+FIRE is optional (launcher: Touch and gyro), off by default
 bool ButtonShown(int i)
 {
-    if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3)
+    if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE)
         return bo1_touch_sticks && bo1_touch_sticks->current.enabled;
+    if (s_buttons[i].icon == ICON_PRONE)
+        return bo1_touch_prone && bo1_touch_prone->current.enabled;
     return s_buttons[i].icon != ICON_ADSFIRE || (bo1_touch_adsfire && bo1_touch_adsfire->current.enabled);
 }
 
@@ -526,7 +530,8 @@ float IconDist(int icon, float x, float y)
         U(sqrtf(x * x + y * y) - 0.24f);
         break;
     case ICON_L3:
-    case ICON_R3: // a stick seen from above; the label goes over it
+    case ICON_R3:
+    case ICON_PRONE:
         U(Ring(x, y, 0.66f, 0.05f));
         break;
     case ICON_PAUSE:
@@ -634,13 +639,20 @@ void Circle(Material *m, float cx, float cy, float r, const float *color)
 }
 
 // ---- editor della disposizione
-enum ToolButton { TOOL_SMALLER, TOOL_BIGGER, TOOL_RESET, TOOL_DONE, TOOL_COUNT };
-const char *const s_toolLabels[TOOL_COUNT] = { "-", "+", "Reset", "Done" };
-
+int s_inGameProfile = 0;
+enum ToolButton { TOOL_SMALLER, TOOL_BIGGER, TOOL_PROFILE, TOOL_CODM, TOOL_RESET, TOOL_DONE, TOOL_COUNT };
+const char *const s_toolLabels[TOOL_COUNT] = { "-", "+", "Profile", "+CODM", "Reset", "Done" };
+void ApplyInGameProfile(int p) {
+    ResetLayout();
+    auto setP = [](int idx, float nx, float ny, float sc) { if (idx >= 0 && idx <= BUTTON_COUNT) s_place[idx] = { true, nx, ny, sc }; };
+    if (p == 1) { setP(0,0.88f,0.72f,1.25f); setP(1,0.76f,0.76f,1.15f); if (BUTTON_COUNT>16) setP(16,0.84f,0.48f,1.10f); }
+    else if (p == 2) { setP(3,0.90f,0.22f,1.20f); setP(0,0.90f,0.65f,1.30f); setP(1,0.78f,0.68f,1.10f); setP(11,0.12f,0.25f,1.35f); }
+    else if (p == 3) { setP(11,0.12f,0.22f,1.40f); setP(1,0.88f,0.20f,1.35f); if (BUTTON_COUNT>16) setP(16,0.82f,0.58f,1.25f); setP(3,0.93f,0.42f,1.25f); setP(4,0.93f,0.75f,1.25f); if (BUTTON_COUNT>19) setP(19,0.84f,0.82f,1.15f); setP(2,0.78f,0.22f,1.15f); setP(5,0.74f,0.85f,1.15f); setP(6,0.93f,0.60f,1.15f); }
+}
 void ToolRect(int t, float *x, float *y, float *w, float *h)
 {
     const float u = s_H / 720.0f;
-    const float widths[TOOL_COUNT] = { 70.0f, 70.0f, 130.0f, 130.0f };
+    const float widths[TOOL_COUNT] = { 62.0f, 62.0f, 130.0f, 120.0f, 105.0f, 105.0f };
     float total = 0.0f;
     for (float wd : widths)
         total += wd * u + 14.0f * u;
@@ -722,11 +734,14 @@ void EditEvent(const SDL_Event *e, float x, float y)
                 Rescale(s_selected, 1.0f / 1.1f);
             else if (tool == TOOL_BIGGER)
                 Rescale(s_selected, 1.1f);
-            else if (tool == TOOL_RESET)
-            {
-                ResetLayout();
+            else if (tool == TOOL_PROFILE) {
+                s_inGameProfile = (s_inGameProfile + 1) % 4; ApplyInGameProfile(s_inGameProfile);
+                if (s_inGameProfile == 3) { Dvar_SetBoolByName("bo1_touch_adsfire", true); Dvar_SetBoolByName("bo1_touch_prone", true); Dvar_SetBoolByName("bo1_touch_sticks", true); }
                 s_selected = -1;
-            }
+            } else if (tool == TOOL_CODM) {
+                const bool on = !(bo1_touch_adsfire && bo1_touch_adsfire->current.enabled);
+                Dvar_SetBoolByName("bo1_touch_adsfire", on); Dvar_SetBoolByName("bo1_touch_prone", on); Dvar_SetBoolByName("bo1_touch_sticks", on);
+            } else if (tool == TOOL_RESET) { ResetLayout(); s_inGameProfile = 0; s_selected = -1; }
             else
             {
                 SaveLayout();
@@ -803,6 +818,9 @@ void BO1Touch_Init()
     bo1_touch_sticks = _Dvar_RegisterBool("bo1_touch_sticks", false, 1u, "T5Jool: L3 and R3 touch buttons (stick clicks)");
     bo1_touch_smooth = _Dvar_RegisterFloat("bo1_touch_smooth", 0.5f, 0.0f, 2.0f, 1u, "T5Jool: touch aim smoothing (0 = off)");
     bo1_touch_autohide = _Dvar_RegisterBool("bo1_touch_autohide", true, 1u, "T5Jool: nasconde i comandi touch quando si usa un controller");
+    bo1_touch_prone = _Dvar_RegisterBool("bo1_touch_prone", true, 1u, "T5Jool: dedicated CODM prone button");
+    bo1_touch_deadzone = _Dvar_RegisterFloat("bo1_touch_deadzone", 0.10f, 0.01f, 0.35f, 1u, "T5Jool: stick deadzone");
+    bo1_touch_stick_sens = _Dvar_RegisterFloat("bo1_touch_stick_sens", 1.0f, 0.5f, 2.5f, 1u, "T5Jool: stick sensitivity");
 }
 
 bool BO1Touch_HandleEvent(const SDL_Event *e)
@@ -1043,6 +1061,7 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
     if (!Enabled() || !s_inGame || s_hidden)
         return false;
     std::lock_guard<std::mutex> l(s_lock);
+    static unsigned s_proneUntil = 0;
     const float stickR = StickRadius();
     for (int i = 0; i < s_fingerCount; ++i)
     {
@@ -1055,6 +1074,8 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
                 pad->bLeftTrigger = 255;
             if (b.trigger == 2)
                 pad->bRightTrigger = 255;
+            if (b.trigger == 4)
+                s_proneUntil = SDL_GetTicks() + 420;
             if (b.trigger == 3)
             {
                 // aim first, fire after the first part of the raise so the shots go down the sights
@@ -1086,15 +1107,15 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
             // oltre l'anello = scatto (pressione della levetta sinistra)
             if (len > 1.35f && vy < 0.0f)
                 pad->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
-            if (len > 1.0f)
-            {
-                vx /= len;
-                vy /= len;
-            }
+            const float dz = bo1_touch_deadzone ? bo1_touch_deadzone->current.value : 0.10f;
+            const float sens = bo1_touch_stick_sens ? bo1_touch_stick_sens->current.value : 1.0f;
+            if (len <= dz) { vx = 0.0f; vy = 0.0f; }
+            else { float norm = ((len - dz) / (1.0f - dz)) * sens; if (norm > 1.0f) norm = 1.0f; vx = (vx / len) * norm; vy = (vy / len) * norm; }
             pad->sThumbLX = (SHORT)(vx * 32767.0f);
             pad->sThumbLY = (SHORT)(-vy * 32767.0f);
         }
     }
+    if (s_proneUntil && (int)(s_proneUntil - SDL_GetTicks()) > 0) pad->wButtons |= XINPUT_GAMEPAD_B; else s_proneUntil = 0;
     return true;
 }
 
@@ -1165,7 +1186,7 @@ void EnsureTextures()
                                                  "t5jool_touch_crouch", "t5jool_touch_switch", "t5jool_touch_knife", "t5jool_touch_nade",
                                                  "t5jool_touch_tact", "t5jool_touch_pause", "t5jool_touch_score",
                                                  "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right",
-                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3" };
+                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3", "t5jool_touch_prone" };
         for (int i = 0; i < ICON_COUNT; ++i)
             s_icons[i].image = MakeImage(TEX_ICON, i, names[i]);
 }
@@ -1275,8 +1296,13 @@ void BO1Touch_Draw(int localClientNum)
                 Circle(glow, cx, cy, r * 1.45f, glowOn);
             Circle(disc, cx, cy, r, i == s_selected ? fillOn : efill);
             Circle(ring, cx, cy, r, i == s_selected ? edgeFire : eedge);
-            if (i < BUTTON_COUNT)
+            if (i < BUTTON_COUNT) {
                 Circle(Mat(s_icons[s_buttons[i].icon], "t5jool_touch_icon"), cx, cy, r, eicon);
+                if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE) {
+                    static Font_s *efont; if (!efont) efont = R_RegisterFont("fonts/normalFont", 0);
+                    if (efont) { const char *elbl = s_buttons[i].icon == ICON_L3 ? "L3" : s_buttons[i].icon == ICON_R3 ? "R3" : "PRN"; const int efh = R_TextHeight(efont); const float epx = 0.75f * r, esc = efh > 0 ? epx / (float)efh : 1.0f; const float etw = (float)R_TextWidth(elbl, 0x7FFFFFFF, efont) * esc; R_AddCmdDrawText((char *)elbl, 0x7FFFFFFF, efont, cx - etw * 0.5f, cy + epx * 0.38f, esc, esc, 0.0f, eicon, 0); }
+                }
+            }
             else
                 Circle(disc, cx, cy, r * 0.42f, eedge); // levetta
         }
@@ -1296,9 +1322,11 @@ void BO1Touch_Draw(int localClientNum)
             {
                 const int fh = R_TextHeight(font);
                 const float px = 30.0f * uu, sc = fh > 0 ? px / (float)fh : 1.0f;
-                const float textW = (float)R_TextWidth(s_toolLabels[t], 0x7FFFFFFF, font) * sc;
+                const char *profs[4] = { "Default", "2-Thumb", "3-Claw", "CODM 4F" };
+                const char *lbl = (t == TOOL_PROFILE) ? profs[s_inGameProfile] : s_toolLabels[t];
+                const float textW = (float)R_TextWidth(lbl, 0x7FFFFFFF, font) * sc;
                 const float tc[4] = { 1.0f, 1.0f, 1.0f, off ? 0.4f : 1.0f };
-                R_AddCmdDrawText((char *)s_toolLabels[t], 0x7FFFFFFF, font, tx + (tw - textW) * 0.5f, ty + th * 0.5f + px * 0.38f, sc, sc,
+                R_AddCmdDrawText((char *)lbl, 0x7FFFFFFF, font, tx + (tw - textW) * 0.5f, ty + th * 0.5f + px * 0.38f, sc, sc,
                                  0.0f, tc, 0);
             }
         }
@@ -1329,14 +1357,14 @@ void BO1Touch_Draw(int localClientNum)
         Circle(ring, cx, cy, rr, (s_buttons[i].icon == ICON_FIRE || s_buttons[i].icon == ICON_ADSFIRE) && !pressed ? edgeFire : edge);
         Material *im = Mat(s_icons[s_buttons[i].icon], "t5jool_touch_icon");
         Circle(im, cx, cy, rr, icon);
-        if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3)
+        if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE)
         {
             static Font_s *font;
             if (!font)
                 font = R_RegisterFont("fonts/normalFont", 0);
             if (font)
             {
-                const char *label = s_buttons[i].icon == ICON_L3 ? "L3" : "R3";
+                const char *label = s_buttons[i].icon == ICON_L3 ? "L3" : s_buttons[i].icon == ICON_R3 ? "R3" : "PRN";
                 const int fh = R_TextHeight(font);
                 const float px = 0.75f * rr, sc = fh > 0 ? px / (float)fh : 1.0f;
                 const float tw = (float)R_TextWidth(label, 0x7FFFFFFF, font) * sc;

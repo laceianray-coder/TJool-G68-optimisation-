@@ -33,12 +33,13 @@ final class TouchLayoutView extends View {
         { -120, 400, 52, 0 }, { -140, 112, 24, 1 }, { -140, 204, 24, 1 }, { -94, 158, 24, 1 }, { -186, 158, 24, 1 },
         // 0.17: aim + fire
         { 330, 380, 40, 0 },
+        { -250, 470, 30, 0 }, { 500, 230, 30, 0 }, { 150, 420, 34, 0 },
     };
     private static final String[] LABELS = { "FIRE", "AIM", "RELOAD", "JUMP", "CROUCH", "SWITCH", "KNIFE", "LETHAL",
-        "TACTICAL", "PAUSE", "SCORE", "MOVE", "FIRE 2", "UP", "DOWN", "LEFT", "RIGHT", "AIM+FIRE" };
-    private static final int STICK = 11, COUNT = 18;
+        "TACTICAL", "PAUSE", "SCORE", "MOVE", "FIRE 2", "UP", "DOWN", "LEFT", "RIGHT", "AIM+FIRE", "L3", "R3", "PRONE" };
+    private static final int STICK = 11, COUNT = 21;
     private static final int ACCENT = Color.rgb(222, 52, 40);
-    private static final String[] TOOLS = { "-", "+", "Reset", "Done" };
+    private static final String[] TOOLS = { "Grid", "-", "+", "Reset", "Profile", "Done" };
 
     private final float mTouchScale;
     private final File mFile;
@@ -47,7 +48,8 @@ final class TouchLayoutView extends View {
     private final Listener mListener;
     private final boolean[] mMoved = new boolean[COUNT];
     private final float[] mNx = new float[COUNT], mNy = new float[COUNT], mScale = new float[COUNT];
-    private int mSelected = -1;
+    private int mSelected = -1, mActiveProfile = 0;
+    private boolean mGridSnapping = true;
     private int mDragId = -1, mPinchId = -1;
     private float mOffX, mOffY, mPinchDist0, mPinchScale0, mDragX, mDragY;
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -67,6 +69,12 @@ final class TouchLayoutView extends View {
             mToolRects[i] = new RectF();
     }
 
+    private void cycleProfile() {
+        mActiveProfile = (mActiveProfile + 1) % 4; reset();
+        if (mActiveProfile == 1) { mMoved[0]=true;mNx[0]=0.88f;mNy[0]=0.72f;mScale[0]=1.25f; mMoved[1]=true;mNx[1]=0.76f;mNy[1]=0.76f;mScale[1]=1.15f; mMoved[17]=true;mNx[17]=0.84f;mNy[17]=0.48f;mScale[17]=1.10f; }
+        else if (mActiveProfile == 2) { mMoved[3]=true;mNx[3]=0.90f;mNy[3]=0.22f;mScale[3]=1.20f; mMoved[0]=true;mNx[0]=0.90f;mNy[0]=0.65f;mScale[0]=1.30f; mMoved[1]=true;mNx[1]=0.78f;mNy[1]=0.68f;mScale[1]=1.10f; mMoved[12]=true;mNx[12]=0.12f;mNy[12]=0.25f;mScale[12]=1.35f; }
+        else if (mActiveProfile == 3) { mMoved[12]=true;mNx[12]=0.12f;mNy[12]=0.22f;mScale[12]=1.40f; mMoved[1]=true;mNx[1]=0.88f;mNy[1]=0.20f;mScale[1]=1.35f; mMoved[17]=true;mNx[17]=0.82f;mNy[17]=0.58f;mScale[17]=1.25f; mMoved[3]=true;mNx[3]=0.93f;mNy[3]=0.42f;mScale[3]=1.25f; mMoved[4]=true;mNx[4]=0.93f;mNy[4]=0.75f;mScale[4]=1.25f; mMoved[20]=true;mNx[20]=0.84f;mNy[20]=0.82f;mScale[20]=1.15f; mMoved[2]=true;mNx[2]=0.78f;mNy[2]=0.22f;mScale[2]=1.15f; mMoved[5]=true;mNx[5]=0.74f;mNy[5]=0.85f;mScale[5]=1.15f; mMoved[6]=true;mNx[6]=0.93f;mNy[6]=0.60f;mScale[6]=1.15f; }
+    }
     private void reset() {
         for (int i = 0; i < COUNT; ++i) {
             mMoved[i] = false;
@@ -144,7 +152,7 @@ final class TouchLayoutView extends View {
 
     private void layoutTools() {
         float s = getHeight() / 720.0f;
-        float[] widths = { 70, 70, 130, 130 };
+        float[] widths = { 84, 62, 62, 100, 134, 100 };
         float total = 0;
         for (float w : widths)
             total += (w + 14) * s;
@@ -192,16 +200,14 @@ final class TouchLayoutView extends View {
             mPaint.setFakeBoldText(true);
             c.drawText(LABELS[i], it[0], it[1] + mPaint.getTextSize() * 0.35f, mPaint);
         }
+        String[] profs = { "Default", "2-Thumb", "3-Claw", "CODM 4F" };
         for (int t = 0; t < TOOLS.length; ++t) {
-            boolean off = t < 2 && mSelected < 0;
+            boolean off = (t == 1 || t == 2) && mSelected < 0;
             mPaint.setStyle(Paint.Style.FILL);
-            mPaint.setColor(t == 3 ? ACCENT : Color.rgb(40, 38, 40));
-            mPaint.setAlpha(off ? 100 : 235);
-            c.drawRoundRect(mToolRects[t], 10 * s, 10 * s, mPaint);
-            mPaint.setColor(Color.WHITE);
-            mPaint.setAlpha(off ? 110 : 255);
-            mPaint.setTextSize(28 * s);
-            c.drawText(TOOLS[t], mToolRects[t].centerX(), mToolRects[t].centerY() + 10 * s, mPaint);
+            mPaint.setColor(t == 5 ? ACCENT : (t == 0 && mGridSnapping) ? Color.rgb(30, 100, 180) : Color.rgb(40, 38, 40));
+            mPaint.setAlpha(off ? 90 : 235); c.drawRoundRect(mToolRects[t], 10 * s, 10 * s, mPaint);
+            mPaint.setColor(Color.WHITE); mPaint.setAlpha(off ? 100 : 255); mPaint.setTextSize(22 * s);
+            c.drawText(t == 4 ? profs[mActiveProfile] : TOOLS[t], mToolRects[t].centerX(), mToolRects[t].centerY() + 8 * s, mPaint);
         }
         mPaint.setAlpha(255);
         mPaint.setColor(Color.argb(210, 255, 255, 255));
@@ -226,15 +232,12 @@ final class TouchLayoutView extends View {
                 }
                 for (int t = 0; t < TOOLS.length; ++t) {
                     if (mToolRects[t].contains(x, y)) {
-                        if (t == 0)
-                            rescale(mSelected, 1 / 1.1f);
-                        else if (t == 1)
-                            rescale(mSelected, 1.1f);
-                        else if (t == 2) {
-                            reset();
-                            mSelected = -1;
-                        } else {
-                            save();
+                        if (t == 0) mGridSnapping = !mGridSnapping;
+                        else if (t == 1) rescale(mSelected, 1 / 1.1f);
+                        else if (t == 2) rescale(mSelected, 1.1f);
+                        else if (t == 3) { reset(); mActiveProfile = 0; mSelected = -1; }
+                        else if (t == 4) cycleProfile();
+                        else { save();
                             if (mListener != null)
                                 mListener.onDone();
                         }
@@ -268,8 +271,9 @@ final class TouchLayoutView extends View {
                         rescale(mSelected, d / mPinchDist0);
                     } else if (pid == mDragId && mSelected >= 0 && mPinchId == -1) {
                         mMoved[mSelected] = true;
-                        mNx[mSelected] = Math.max(0.02f, Math.min(0.98f, (px + mOffX) / getWidth()));
-                        mNy[mSelected] = Math.max(0.02f, Math.min(0.98f, (py + mOffY) / getHeight()));
+                        float tx = px + mOffX, ty = py + mOffY, midX = getWidth()/2f, midY = getHeight()/2f;
+                        if (mGridSnapping) { if (Math.abs(tx-midX)<18) tx=midX; if (Math.abs(ty-midY)<18) ty=midY; }
+                        mNx[mSelected] = Math.max(0.04f, Math.min(0.96f, tx / getWidth())); mNy[mSelected] = Math.max(0.06f, Math.min(0.94f, ty / getHeight()));
                     }
                 }
                 invalidate();
