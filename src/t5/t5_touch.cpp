@@ -40,7 +40,7 @@ extern "C" void bo1_inject_mouse_delta(int dx, int dy); // sdl_user32.cpp (dentr
 namespace
 {
 const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth,
-    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks;
+    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks, *bo1_touch_deadzone, *bo1_touch_stick_sens;
 
 enum Role
 {
@@ -803,6 +803,8 @@ void BO1Touch_Init()
     bo1_touch_sticks = _Dvar_RegisterBool("bo1_touch_sticks", false, 1u, "T5Jool: L3 and R3 touch buttons (stick clicks)");
     bo1_touch_smooth = _Dvar_RegisterFloat("bo1_touch_smooth", 0.5f, 0.0f, 2.0f, 1u, "T5Jool: touch aim smoothing (0 = off)");
     bo1_touch_autohide = _Dvar_RegisterBool("bo1_touch_autohide", true, 1u, "T5Jool: nasconde i comandi touch quando si usa un controller");
+    bo1_touch_deadzone = _Dvar_RegisterFloat("bo1_touch_deadzone", 0.10f, 0.01f, 0.35f, 1u, "T5Jool: stick deadzone");
+    bo1_touch_stick_sens = _Dvar_RegisterFloat("bo1_touch_stick_sens", 1.0f, 0.5f, 2.5f, 1u, "T5Jool: stick sensitivity");
 }
 
 bool BO1Touch_HandleEvent(const SDL_Event *e)
@@ -1086,10 +1088,19 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
             // oltre l'anello = scatto (pressione della levetta sinistra)
             if (len > 1.35f && vy < 0.0f)
                 pad->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
-            if (len > 1.0f)
+            const float dz = bo1_touch_deadzone ? bo1_touch_deadzone->current.value : 0.10f;
+            const float sens = bo1_touch_stick_sens ? bo1_touch_stick_sens->current.value : 1.0f;
+            if (len <= dz)
             {
-                vx /= len;
-                vy /= len;
+                vx = 0.0f;
+                vy = 0.0f;
+            }
+            else
+            {
+                float norm = ((len - dz) / (1.0f - dz)) * sens;
+                if (norm > 1.0f) norm = 1.0f;
+                vx = (vx / len) * norm;
+                vy = (vy / len) * norm;
             }
             pad->sThumbLX = (SHORT)(vx * 32767.0f);
             pad->sThumbLY = (SHORT)(-vy * 32767.0f);

@@ -12,15 +12,15 @@ import java.util.List;
 final class T5Settings {
     static final String PREFS = "t5jool";
 
-    static final String[] RES_LABELS = { "100% (native)", "90%", "80%", "75%", "67%", "58%", "50%" };
-    static final int[] RES_VALUES = { 100, 90, 80, 75, 67, 58, 50 };
+    static final String[] RES_LABELS = { "100% (native)", "85%", "75%", "66%", "50%", "40%" };
+    static final int[] RES_VALUES = { 100, 85, 75, 66, 50, 40 };
     static final String[] UPSCALER_LABELS = { "Snapdragon GSR 1 (recommended on Adreno)", "AMD FSR 1", "Bilinear" };
     static final String[] UPSCALER_VALUES = { "sgsr", "fsr", "bilinear" };
     static final String[] SHARP_LABELS = { "Soft (1.0)", "1.25", "1.5", "1.75", "Sharp (2.0)" };
     static final int[] SHARP_VALUES = { 100, 125, 150, 175, 200 };
-    static final String[] QUALITY_LABELS = { "Low", "Medium", "High", "Potato" }; // 3 in fondo: i valori salvati restano validi
-    static final String[] FPS_LABELS = { "30", "45", "60", "90", "120", "Unlimited" };
-    static final int[] FPS_VALUES = { 30, 45, 60, 90, 120, 0 };
+    static final String[] QUALITY_LABELS = { "Low", "Medium", "High", "Potato", "Ultra Potato", "Extreme Performance" }; // 3 in fondo: i valori salvati restano validi
+    static final String[] FPS_LABELS = { "30", "40 (Galaxy A54 Rec.)", "45", "60", "90", "120", "Unlimited" };
+    static final int[] FPS_VALUES = { 30, 40, 45, 60, 90, 120, 0 };
 
     String gameDir;
     String driver;      // "" = driver di sistema, altrimenti nome della cartella in files/drivers
@@ -493,6 +493,20 @@ final class T5Settings {
         // senza r_picmip_manual il gioco sceglie da solo il dettaglio delle texture e ignora r_picmip
         set(a, "r_picmip_manual", "1");
         switch (quality) {
+            case 4: // Ultra Potato (maximum FPS, minimum quality)
+                set(a, "r_picmip", "3"); set(a, "r_picmip_bump", "3"); set(a, "r_picmip_spec", "3");
+                set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_glow", "0"); set(a, "r_distortion", "0");
+                set(a, "fx_marks", "0"); set(a, "fx_marks_ents", "0"); set(a, "r_aaSamples", "1");
+                set(a, "r_texFilterAnisoMax", "1"); set(a, "r_lodScaleRigid", "3"); set(a, "r_lodScaleSkinned", "3");
+                set(a, "r_picmip_water", "1"); set(a, "r_dlightLimit", "0"); set(a, "cg_brass", "0");
+                set(a, "ragdoll_max_simulating", "0"); set(a, "r_foliage", "0");
+                break;
+            case 5: // Extreme Performance (tuned for Galaxy A54 Mali-G68)
+                set(a, "r_picmip", "2"); set(a, "r_picmip_bump", "3"); set(a, "r_picmip_spec", "3");
+                set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_glow", "0");
+                set(a, "fx_marks", "0"); set(a, "r_aaSamples", "1"); set(a, "r_texFilterAnisoMax", "2");
+                set(a, "r_lodScaleRigid", "2"); set(a, "r_lodScaleSkinned", "2"); set(a, "cg_brass", "0");
+                break;
             case 3: // Potato: tutto al minimo, per i dispositivi deboli
                 set(a, "r_picmip", "3"); set(a, "r_picmip_bump", "3"); set(a, "r_picmip_spec", "3");
                 set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_glow", "0"); set(a, "r_distortion", "0");

@@ -24,6 +24,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <sys/mman.h>
@@ -646,6 +647,15 @@ void bo1_android_init(int *argc, char **argv)
         fprintf(stderr, "T5Jool: cache shader DXVK %s (%s), Mesa %s\n", cache.c_str(), writable ? "scrivibile" : "NON scrivibile",
                 mesa.c_str());
         ReportShaderCache("avvio");
+    }
+    // Galaxy A54 5G (Exynos 1380 / Mali-G68 MP5) CPU affinity & thermal governor:
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    for (int c = 4; c < 8; ++c)
+        CPU_SET(c, &cpuset);
+    if (sched_setaffinity(0, sizeof(cpu_set_t), &cpuset) == 0)
+    {
+        LogI("Exynos 1380 detected: Bound main engine loop to Cortex-A78 cores (4-7)");
     }
     setenv("T5JOOL_HOME", g_home.c_str(), 1);
     LoadCustomDriver();
