@@ -1,0 +1,18 @@
+name: Build Android APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Dependencies
+        run: |
+          sudo apt update && sudo apt install -y meson ninja-build pkg-config glslang-tools openjdk-17-jdk-headless
+          tools/android/setup.sh
+      - name: Compile APK
+        run: tools/t5/build_android.sh
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: T5Jool-Galaxy-A54-Optimised-APK
+          path: out/*.apk
