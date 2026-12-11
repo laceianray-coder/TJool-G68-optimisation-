@@ -159,7 +159,7 @@ fi
 export T5_DEPS=$DEPS ANDROID_HOME=$SDK
 echo "sdk.dir=$SDK" > "$ROOT/android/local.properties"
 chmod +x "$ROOT/android/gradlew"
-(cd "$ROOT/android" && ./gradlew --no-daemon -q assembleRelease)
+(cd "$ROOT/android" && for i in 1 2 3; do ./gradlew --no-daemon --max-workers=2 assembleRelease && break || { [ "$i" -lt 3 ] && sleep 5 || exit 1; }; done)
 mkdir -p "$ROOT/out"
 NAME=T5Jool-v$VER-arm64$( [ $V82 = ON ] && echo -v8.2 || true ).apk
 cp "$ROOT/android/app/build/outputs/apk/release/app-release.apk" "$ROOT/out/$NAME"
