@@ -434,6 +434,9 @@ public class LauncherActivity extends Activity {
         plp.leftMargin = dp(12);
         titleRow.addView(pill, plp);
         titles.addView(titleRow);
+        TextView badge = mono("⚡ GALAXY A54 MALI-G68 OPTIMISED EDITION", 10, Color.rgb(255, 100, 80));
+        badge.setPadding(0, dp(4), 0, 0);
+        titles.addView(badge);
         titles.addView(mono("BLACK OPS RECOMP // NATIVE ARM64", 10, TEXT_DIM));
         header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
         String problem = gameFilesProblem();
