@@ -92,11 +92,11 @@ final class T5Settings {
     int touchLook;      // 20..400 (100 = 1.0)
     int touchSmooth = 50; // 0..100 (bo1_touch_smooth = /100)
     boolean touchButtonLook = true; // bo1_touch_button_look: dragging on Fire / Aim turns the camera
-    boolean touchAdsFire = false;   // bo1_touch_adsfire: the AIM+FIRE button
-    boolean touchSticks = false;    // bo1_touch_sticks: L3 and R3 buttons
+    boolean touchAdsFire = true;   // bo1_touch_adsfire: the AIM+FIRE button
+    boolean touchSticks = true;    // bo1_touch_sticks: L3 and R3 buttons
     boolean splitScreen = false;    // bo1_splitscreen: experimental local split-screen in Zombies
     boolean fullSpeed = false;      // bo1_fullspeed: strafing and backwards at full speed
-    boolean modMenu = false;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
+    boolean modMenu = true;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
     String camo = "";               // weapon camo by name ("" = keep the game's, "Off", a built-in or a camos/ file name)
     int fov = 65;       // 65 = impostazione del gioco, fino a 120
     int sightZoom = 100; // zoom in mira con i mirini, % dello zoom di ogni arma (50-150)
@@ -237,9 +237,9 @@ final class T5Settings {
         s.touchLook = p.getInt("touchLook", 100);
         s.touchSmooth = Math.max(0, Math.min(100, p.getInt("touchSmooth", 50)));
         s.touchButtonLook = p.getBoolean("touchButtonLook", true);
-        s.touchAdsFire = p.getBoolean("touchAdsFire", false);
-        s.touchSticks = p.getBoolean("touchSticks", false);
-        s.modMenu = p.getBoolean("modMenu", false);
+        s.touchAdsFire = p.getBoolean("touchAdsFire", true);
+        s.touchSticks = p.getBoolean("touchSticks", true);
+        s.modMenu = p.getBoolean("modMenu", true);
         s.fullSpeed = p.getBoolean("fullSpeed", false);
         s.splitScreen = p.getBoolean("splitScreen", false);
         s.camo = p.getString("camo", "");
@@ -383,6 +383,8 @@ final class T5Settings {
         a.add("--t5-marker=" + marker(ctx).getAbsolutePath());
         a.add("--t5-env=BO1_GAME_DIR=" + gameDir);
         a.add("--t5-env=T5_VK_FAIL_FILE=" + vulkanFailed(ctx).getAbsolutePath());
+        a.add("--t5-env=DXVK_ASYNC=1");
+        a.add("--t5-env=DXVK_NUM_COMPILER_THREADS=4");
         if (renderer == 1)
             // OpenGL ES: the D3D9 calls go to the GL backend, no Vulkan driver and none of DXVK's extras
             a.add("--t5-env=T5_RENDERER=gl");

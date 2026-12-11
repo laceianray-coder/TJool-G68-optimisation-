@@ -50,7 +50,7 @@ int Add_Ammo(gentity_s *ent, unsigned int weaponIndex, unsigned __int8 weaponMod
 
 namespace
 {
-enum Page { MAIN, PLAYER, WEAPONS, GIVE, GAME, VIEW, ZOMBIES };
+enum Page { MAIN, PLAYER, WEAPONS, GIVE, GAME, VIEW, ZOMBIES, SETTINGS_A54 };
 struct Row
 {
     std::string label, value;
@@ -85,6 +85,7 @@ enum Id
     KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
     THIRD, SAVE_POS, LOAD_POS,
     GO_ZOMBIES, ZM_PERK, ZM_ALL_PERKS, ZM_ROUND, ZM_POWERUP,
+    GO_SETTINGS_A54, A54_APPLY_FIX, A54_FPS, A54_SHADOW, A54_VIEWDIST, A54_OPACITY, A54_EDIT_TOUCH,
     GIVE_WEAPON = 1000,
 };
 
@@ -98,7 +99,7 @@ void Notice(const std::string &s)
 // Installed or not: the launcher's Settings > Mods > T5Jool Mod Menu (bo1_modmenu, off by default).
 bool Installed()
 {
-    static const dvar_t *on = _Dvar_RegisterBool("bo1_modmenu", false, 1, "T5Jool: the built-in mod menu is installed");
+    static const dvar_t *on = _Dvar_RegisterBool("bo1_modmenu", true, 1, "T5Jool: the built-in mod menu is installed");
     // first-person weapon camo (src/t5/t5_camo.cpp); kept in the config, so it stays on between games
     static const dvar_t *camo = _Dvar_RegisterInt("bo1_camo", 0, 0, 63, 1, "T5Jool: weapon camo (0 off, built-in, then camos/*.png)");
     (void)camo;
@@ -257,7 +258,9 @@ void Build(gentity_s *ent)
     switch (s_page)
     {
     case MAIN:
-        add("Player", ">", GO_PLAYER);
+        add("⚙ A54 & Performance Settings", ">", GO_SETTINGS_A54);
+        add("📱 In-Game Touch Layout Editor", "", A54_EDIT_TOUCH);
+        if (ent) add("Player", ">", GO_PLAYER);
         add("Weapons", ">", GO_WEAPONS);
         add("Game", ">", GO_GAME);
         add("View and position", ">", GO_VIEW);
@@ -341,6 +344,15 @@ void Build(gentity_s *ent)
         add("Go to saved position", s_havePos ? "" : "(none)", LOAD_POS);
         add("Back", "", BACK);
         break;
+    case SETTINGS_A54:
+        add("Galaxy A54 Stutter-Fix (Apply)", "", A54_APPLY_FIX);
+        add("Target Frame Rate", Dvar_GetInt("com_maxfps") == 0 ? "Unlimited" : (std::to_string(Dvar_GetInt("com_maxfps")) + " FPS"), A54_FPS);
+        add("Dynamic Shadows", Dvar_GetBool("sm_enable") ? "ON" : "OFF (Fast)", A54_SHADOW);
+        add("View Distance", Dvar_GetInt("t5_viewDistance") == 0 ? "Full" : std::to_string(Dvar_GetInt("t5_viewDistance")), A54_VIEWDIST);
+        add("Touch Buttons Opacity", std::to_string(int(Dvar_GetFloat("bo1_touch_opacity") * 100)) + "%%", A54_OPACITY);
+        add("Edit Touch Layout Now", "", A54_EDIT_TOUCH);
+        add("Back", "", BACK);
+        break;
     }
     if (s_cursor >= (int)s_rows.size()) s_cursor = (int)s_rows.size() - 1;
     if (s_cursor < 0) s_cursor = 0;
@@ -403,6 +415,15 @@ void Activate(gentity_s *ent, int id, int dir)
     const bool change = dir != 0;
     switch (id)
     {
+    case GO_SETTINGS_A54: Go(SETTINGS_A54); return;
+    case A54_APPLY_FIX:
+        Dvar_SetInt("com_maxfps", 40); Dvar_SetInt("r_picmip", 2); Dvar_SetBool("sm_enable", false); Dvar_SetBool("r_dof_enable", false); Dvar_SetBool("r_glow", false); Dvar_SetBool("fx_marks", false); Dvar_SetInt("r_aaSamples", 1); Dvar_SetInt("r_texFilterAnisoMax", 2); Dvar_SetInt("r_lodScaleRigid", 2); Dvar_SetInt("cg_brass", 0); Dvar_SetInt("ragdoll_max_simulating", 0); Dvar_SetInt("r_foliage", 0); Dvar_SetInt("t5_viewDistance", 2000); Dvar_SetFloat("fx_density", 0.35f);
+        Notice("A54 Anti-Stutter Applied! (40 FPS, Low Overhead)"); return;
+    case A54_FPS: { const int f[] = { 30, 40, 45, 60, 0 }; int cur = Dvar_GetInt("com_maxfps"), idx = 1; for (int i = 0; i < 5; ++i) if (f[i] == cur) { idx = i; break; } idx = (idx + (dir < 0 ? 4 : 1)) % 5; Dvar_SetInt("com_maxfps", f[idx]); Notice(f[idx] == 0 ? "FPS: Uncapped" : ("FPS Limit: " + std::to_string(f[idx]))); return; }
+    case A54_SHADOW: { bool cur = Dvar_GetBool("sm_enable"); Dvar_SetBool("sm_enable", !cur); Notice(std::string("Shadows: ") + (!cur ? "ON" : "OFF")); return; }
+    case A54_VIEWDIST: { const int d[] = { 1200, 2000, 3500, 6000, 0 }; int cur = Dvar_GetInt("t5_viewDistance"), idx = 1; for (int i = 0; i < 5; ++i) if (d[i] == cur) { idx = i; break; } idx = (idx + (dir < 0 ? 4 : 1)) % 5; Dvar_SetInt("t5_viewDistance", d[idx]); Notice("View Distance: " + (d[idx] == 0 ? "Full" : std::to_string(d[idx]))); return; }
+    case A54_OPACITY: { float cur = Dvar_GetFloat("bo1_touch_opacity") + (dir < 0 ? -0.15f : 0.15f); if (cur > 1.0f) cur = 0.25f; if (cur < 0.25f) cur = 1.0f; Dvar_SetFloat("bo1_touch_opacity", cur); Notice("Touch Opacity: " + std::to_string(int(cur * 100)) + "%%"); return; }
+    case A54_EDIT_TOUCH: s_open = false; BO1Touch_StartEdit(); return;
     case GO_PLAYER: Go(PLAYER); return;
     case GO_WEAPONS: Go(WEAPONS); return;
     case GO_GAME: Go(GAME); return;
@@ -430,7 +451,7 @@ void Activate(gentity_s *ent, int id, int dir)
         return;
 #endif
     case CLOSE: s_open = false; return;
-    case BACK: Go(s_page == GIVE ? WEAPONS : MAIN); return;
+    case BACK: Go(s_page == GIVE ? WEAPONS : (s_page == SETTINGS_A54 ? MAIN : MAIN)); return;
     case GOD: ent->flags ^= 1; return;
     case DEMIGOD: ent->flags ^= 2; return;
     case NOTARGET: ent->flags ^= 4; return;
@@ -698,7 +719,7 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     // the JOOL button of the touch controls: a round button like the other touch controls, with a red
     // ring and the J mark; it glows while the menu is open
     s_btnS = 0;
-    if (touchButton && ent)
+    if (touchButton)
     {
         s_btnS = 64.0f * u;
         s_btnX = (W - s_btnS) * 0.5f;
@@ -749,11 +770,11 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
             R_AddCmdDrawText(s_notice, 0x7FFFFFFF, font, (W - tw) * 0.5f, by + bh * 0.5f + textH * 0.35f, sc, sc, 0.0f, c, 0);
         }
     }
-    if (!s_open || !ent)
+    if (!s_open)
         return;
 
     Build(ent);
-    static const char *const titles[] = { "", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION", "ZOMBIES" };
+    static const char *const titles[] = { "", "PLAYER", "WEAPONS", "GIVE A WEAPON", "GAME", "VIEW AND POSITION", "ZOMBIES", "GALAXY A54 SETTINGS" };
     s_rowW = 600.0f * u;
     s_rowH = 46.0f * u;
     s_rowX = (W - s_rowW) * 0.5f;   // centred under the JOOL button

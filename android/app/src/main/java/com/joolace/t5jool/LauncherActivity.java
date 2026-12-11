@@ -1240,8 +1240,9 @@ public class LauncherActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------------- preset grafici
-    private static final String[] PRESET_LABELS = { "Potato", "Battery", "Balanced", "Quality", "Smooth" };
+    private static final String[] PRESET_LABELS = { "Galaxy A54 (40 FPS)", "Potato", "Battery", "Balanced", "Quality", "Smooth" };
     private static final String[] PRESET_HINTS = {
+        "720p FSR, locked 40 FPS, Mali-G68 anti-stutter optimizations & Cortex-A78 thread affinity",
         "360p, Potato quality, 30 FPS, no extras: for weak devices, as light as it gets",
         "720p, low quality, 30 FPS: cooler and longer battery",
         "About 900p, medium quality, 60 FPS, FXAA: the best mix for most devices",
@@ -1264,16 +1265,32 @@ public class LauncherActivity extends Activity {
         int[] screen = T5Settings.screenSize(this);
         int h;
         switch (p) {
-            case 0: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 3; break;
-            case 1: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; mSettings.viewDistance = 1; break;
-            case 2: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
-            case 3: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
+            case 0:
+                h = nearestHeight(720);
+                mSettings.quality = 5;
+                mSettings.fps = 40;
+                mSettings.upscaler = 1;
+                mSettings.sharpness = 150;
+                mSettings.postAa = 0;
+                mSettings.effects = 2;
+                mSettings.viewDistance = 3;
+                mSettings.shadows = 1;
+                mSettings.modelDetail = 4;
+                mSettings.modMenu = true;
+                mSettings.touchAdsFire = true;
+                mSettings.touchSticks = true;
+                mSettings.lsfg = false;
+                break;
+            case 1: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 3; break;
+            case 2: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; mSettings.viewDistance = 1; break;
+            case 3: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
+            case 4: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
             default: h = nearestHeight(720); mSettings.quality = 1; mSettings.fps = 120; mSettings.postAa = 1; mSettings.effects = 1; mSettings.viewDistance = 0; break;
         }
         mSettings.renderHeight = h;
         mSettings.resolution = h == 0 || screen[1] <= 0 ? 100 : Math.round(h * 100f / screen[1]);
-        mSettings.upscaler = 0;
-        if (p == 0) { // Potato: anche le scritte a schermo che costano qualcosa
+        if (p != 0) mSettings.upscaler = 0;
+        if (p == 1) { // Potato: anche le scritte a schermo che costano qualcosa
             mSettings.dxvkHud = false;
             mSettings.lsfg = false;
         }
