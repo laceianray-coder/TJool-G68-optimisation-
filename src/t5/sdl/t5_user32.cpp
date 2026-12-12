@@ -215,14 +215,17 @@ bool RenderTargetSize(int *w, int *h)
 
 float InputScale(SDL_Window *win = nullptr)
 {
-    int tw, th;
-    if (!RenderTargetSize(&tw, &th))
-        return 1.0f;
+    SDL_Window *w = win ? win : SDL_GetMouseFocus();
     int ww = 0, wh = 0;
-    if (win)
-        SDL_GetWindowSize(win, &ww, &wh);
-    else if (SDL_Window *f = SDL_GetMouseFocus())
-        SDL_GetWindowSize(f, &ww, &wh);
+    if (w)
+        SDL_GetWindowSize(w, &ww, &wh);
+    int tw = 0, th = 0;
+    if (!RenderTargetSize(&tw, &th))
+    {
+        if (w)
+            SDL_Vulkan_GetDrawableSize(w, &tw, &th);
+        return (ww > 0 && tw > 0) ? (float)tw / (float)ww : 1.0f;
+    }
     return ww > 0 ? (float)tw / (float)ww : RenderScaleEnv();
 }
 
@@ -391,6 +394,7 @@ void Translate(const SDL_Event &e)
     case SDL_MOUSEBUTTONDOWN:
     case SDL_MOUSEBUTTONUP:
     {
+        g_touchPointer = e.button.which == SDL_TOUCH_MOUSEID;
         bool down = e.type == SDL_MOUSEBUTTONDOWN;
         UINT msg;
         WPARAM xbtn = 0;

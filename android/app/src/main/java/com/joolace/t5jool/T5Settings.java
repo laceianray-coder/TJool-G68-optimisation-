@@ -18,8 +18,8 @@ final class T5Settings {
     static final String[] UPSCALER_VALUES = { "sgsr", "fsr", "bilinear" };
     static final String[] SHARP_LABELS = { "Soft (1.0)", "1.25", "1.5", "1.75", "Sharp (2.0)" };
     static final int[] SHARP_VALUES = { 100, 125, 150, 175, 200 };
-    static final String[] QUALITY_LABELS = { "Low", "Medium", "High", "Potato", "Ultra Potato", "Extreme Perf (A54)" };
-    static final String[] FPS_LABELS = { "30", "40 (A54 Rec.)", "45", "60", "90", "120", "Unlimited" };
+    static final String[] QUALITY_LABELS = { "Low", "Medium", "High", "Potato", "Ultra Potato", "A54 Max FPS", "A54 Crisp 60" };
+    static final String[] FPS_LABELS = { "30", "40", "45", "60 (A54 Rec.)", "90", "120", "Unlimited" };
     static final int[] FPS_VALUES = { 30, 40, 45, 60, 90, 120, 0 };
 
     String gameDir;
@@ -95,6 +95,8 @@ final class T5Settings {
     boolean touchAdsFire = true;   // bo1_touch_adsfire: the AIM+FIRE button
     boolean touchSticks = true;    // bo1_touch_sticks: L3 and R3 buttons
     boolean touchProne = true;
+    String touchCmd1 = "toggle cg_thirdPerson";
+    String touchCmd2 = "noclip";
     boolean splitScreen = false;    // bo1_splitscreen: experimental local split-screen in Zombies
     boolean fullSpeed = false;      // bo1_fullspeed: strafing and backwards at full speed
     boolean modMenu = true;        // bo1_modmenu: the built-in mod menu, installed from Settings > Mods
@@ -241,6 +243,8 @@ final class T5Settings {
         s.touchAdsFire = p.getBoolean("touchAdsFire", true);
         s.touchSticks = p.getBoolean("touchSticks", true);
         s.touchProne = p.getBoolean("touchProne", true);
+        s.touchCmd1 = p.getString("touchCmd1", "toggle cg_thirdPerson");
+        s.touchCmd2 = p.getString("touchCmd2", "noclip");
         s.modMenu = p.getBoolean("modMenu", true);
         s.fullSpeed = p.getBoolean("fullSpeed", false);
         s.splitScreen = p.getBoolean("splitScreen", false);
@@ -307,6 +311,8 @@ final class T5Settings {
             .putBoolean("touchAdsFire", touchAdsFire)
             .putBoolean("touchSticks", touchSticks)
             .putBoolean("touchProne", touchProne)
+            .putString("touchCmd1", touchCmd1)
+            .putString("touchCmd2", touchCmd2)
             .putBoolean("modMenu", modMenu)
             .putBoolean("fullSpeed", fullSpeed)
             .putBoolean("splitScreen", splitScreen)
@@ -387,7 +393,7 @@ final class T5Settings {
         a.add("--t5-env=BO1_GAME_DIR=" + gameDir);
         a.add("--t5-env=T5_VK_FAIL_FILE=" + vulkanFailed(ctx).getAbsolutePath());
         a.add("--t5-env=DXVK_ASYNC=1");
-        a.add("--t5-env=DXVK_NUM_COMPILER_THREADS=4");
+        a.add("--t5-env=DXVK_NUM_COMPILER_THREADS=3");
         if (renderer == 1)
             // OpenGL ES: the D3D9 calls go to the GL backend, no Vulkan driver and none of DXVK's extras
             a.add("--t5-env=T5_RENDERER=gl");
@@ -473,6 +479,8 @@ final class T5Settings {
         set(a, "bo1_touch_adsfire", touchAdsFire ? "1" : "0");
         set(a, "bo1_touch_sticks", touchSticks ? "1" : "0");
         set(a, "bo1_touch_prone", touchProne ? "1" : "0");
+        if (touchCmd1 != null && !touchCmd1.trim().isEmpty()) set(a, "bo1_touch_cmd1", touchCmd1.trim());
+        if (touchCmd2 != null && !touchCmd2.trim().isEmpty()) set(a, "bo1_touch_cmd2", touchCmd2.trim());
         set(a, "bo1_modmenu", modMenu ? "1" : "0");
         set(a, "bo1_fullspeed", fullSpeed ? "1" : "0");
         set(a, "bo1_splitscreen", splitScreen ? "1" : "0");
@@ -500,7 +508,20 @@ final class T5Settings {
         set(a, "r_picmip_manual", "1");
         switch (quality) {
             case 4: set(a,"r_picmip","3"); set(a,"r_picmip_bump","3"); set(a,"r_picmip_spec","3"); set(a,"sm_enable","0"); set(a,"r_dof_enable","0"); set(a,"r_glow","0"); set(a,"r_distortion","0"); set(a,"fx_marks","0"); set(a,"fx_marks_ents","0"); set(a,"r_aaSamples","1"); set(a,"r_texFilterAnisoMax","1"); set(a,"r_lodScaleRigid","3"); set(a,"r_lodScaleSkinned","3"); set(a,"r_picmip_water","1"); set(a,"r_dlightLimit","0"); set(a,"cg_brass","0"); set(a,"ragdoll_max_simulating","0"); set(a,"r_foliage","0"); break;
-            case 5: set(a,"r_picmip","2"); set(a,"r_picmip_bump","3"); set(a,"r_picmip_spec","3"); set(a,"sm_enable","0"); set(a,"r_dof_enable","0"); set(a,"r_glow","0"); set(a,"fx_marks","0"); set(a,"r_aaSamples","1"); set(a,"r_texFilterAnisoMax","2"); set(a,"r_lodScaleRigid","2"); set(a,"r_lodScaleSkinned","2"); set(a,"cg_brass","0"); set(a,"ragdoll_max_simulating","0"); break;
+            case 6: // A54 Crisp 60: sharp diffuse/bump/spec textures + glow + marks, heavy passes (shadows/dof/distortion) off
+                set(a, "r_picmip", "1"); set(a, "r_picmip_bump", "1"); set(a, "r_picmip_spec", "1");
+                set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_distortion", "0");
+                set(a, "r_glow", "1"); set(a, "fx_marks", "1"); set(a, "r_aaSamples", "1");
+                set(a, "r_texFilterAnisoMax", "4"); set(a, "r_lodScaleRigid", "1.15"); set(a, "r_lodScaleSkinned", "1.15");
+                set(a, "r_dlightLimit", "2"); set(a, "cg_brass", "0"); set(a, "ragdoll_max_simulating", "2");
+                break;
+            case 5: // A54 Max FPS: lighter geometry & textures for locked 60-120 FPS
+                set(a, "r_picmip", "2"); set(a, "r_picmip_bump", "2"); set(a, "r_picmip_spec", "2");
+                set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_glow", "0"); set(a, "r_distortion", "0");
+                set(a, "fx_marks", "0"); set(a, "r_aaSamples", "1"); set(a, "r_texFilterAnisoMax", "2");
+                set(a, "r_lodScaleRigid", "1.6"); set(a, "r_lodScaleSkinned", "1.6"); set(a, "r_dlightLimit", "1");
+                set(a, "cg_brass", "0"); set(a, "ragdoll_max_simulating", "0");
+                break;
             case 3: // Potato: tutto al minimo, per i dispositivi deboli
                 set(a, "r_picmip", "3"); set(a, "r_picmip_bump", "3"); set(a, "r_picmip_spec", "3");
                 set(a, "sm_enable", "0"); set(a, "r_dof_enable", "0"); set(a, "r_glow", "0"); set(a, "r_distortion", "0");

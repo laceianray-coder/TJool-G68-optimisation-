@@ -60,7 +60,8 @@ struct Row
 
 bool s_open;
 Page s_page = MAIN;
-int s_cursor, s_giveFirst;
+int s_cursor, s_scroll, s_giveFirst;
+constexpr int kMaxVisRows = 10;
 bool s_infiniteAmmo;
 int s_speedStep, s_timeStep, s_gravityStep;
 bool s_havePos;
@@ -86,7 +87,7 @@ enum Id
     KILL_ALL, FREEZE_AI, NO_SPAWN, TIMESCALE, GRAVITY,
     THIRD, SAVE_POS, LOAD_POS,
     GO_ZOMBIES, ZM_PERK, ZM_ALL_PERKS, ZM_ROUND, ZM_POWERUP,
-    GO_SETTINGS_A54, A54_APPLY_FIX, A54_FPS, A54_SHADOW, A54_FX, A54_VIEWDIST, A54_CODM, A54_OPACITY, A54_EDIT_TOUCH,
+    GO_SETTINGS_A54, A54_APPLY_CRISP, A54_APPLY_FIX, A54_FPS, A54_TEX, A54_SHADOW, A54_GLOW, A54_MARKS, A54_FX, A54_VIEWDIST, A54_CODM, A54_OPACITY, A54_EDIT_TOUCH, SCROLL_UP, SCROLL_DN,
     GIVE_WEAPON = 1000,
 };
 
@@ -347,28 +348,44 @@ void Build(gentity_s *ent)
         add("Back", "", BACK);
         break;
     case SETTINGS_A54: {
-        const int fps = DvarInt("com_maxfps", 40), dist = DvarInt("t5_viewDistance", 0);
+        const int nxFps = DvarInt("nx_fpsLimit", -1);
+        const int fps = nxFps >= 0 ? nxFps : DvarInt("com_maxfps", 60);
+        const int pic = DvarInt("r_picmip", 1), dist = DvarInt("t5_viewDistance", 0);
         const int fx = (int)(DvarFloat("fx_density", 1.0f) * 100.0f + 0.5f), op = (int)(DvarFloat("bo1_touch_opacity", 0.45f) * 100.0f + 0.5f);
-        add("Apply A54 Anti-Stutter (40 FPS)", "", A54_APPLY_FIX);
+        const char *texLbl = pic <= 0 ? "Ultra" : pic == 1 ? "High (Rec)" : pic == 2 ? "Med" : "Low";
+        add("Apply A54 60 FPS (Crisp Visuals)", "", A54_APPLY_CRISP);
+        add("Apply A54 Max FPS (Lighter)", "", A54_APPLY_FIX);
         add("Target Frame Rate", fps == 0 ? "Unlimited" : (std::to_string(fps) + " FPS"), A54_FPS);
+        add("Texture Detail", texLbl, A54_TEX);
         add("Dynamic Shadows", OnOff(DvarOn("sm_enable")), A54_SHADOW);
+        add("Glow Bloom", OnOff(DvarOn("r_glow")), A54_GLOW);
+        add("Bullet Marks", OnOff(DvarOn("fx_marks")), A54_MARKS);
         add("Effects Density", std::to_string(fx) + "%", A54_FX);
         add("View Distance", dist == 0 ? "Full" : std::to_string(dist), A54_VIEWDIST);
         add("CODM Extra Controls", OnOff(DvarOn("bo1_touch_adsfire") || DvarOn("bo1_touch_prone")), A54_CODM);
         add("Touch Opacity", std::to_string(op) + "%", A54_OPACITY);
-        add("Edit Touch Layout Now", "", A54_EDIT_TOUCH);
+        add("Edit Touch & Custom Buttons", "", A54_EDIT_TOUCH);
         add("Back", "", BACK);
         break;
     }
     }
     if (s_cursor >= (int)s_rows.size()) s_cursor = (int)s_rows.size() - 1;
     if (s_cursor < 0) s_cursor = 0;
+    const int totalRows = (int)s_rows.size();
+    if (totalRows <= kMaxVisRows) s_scroll = 0;
+    else {
+        if (s_cursor < s_scroll) s_scroll = s_cursor;
+        if (s_cursor >= s_scroll + kMaxVisRows) s_scroll = s_cursor - kMaxVisRows + 1;
+        if (s_scroll > totalRows - kMaxVisRows) s_scroll = totalRows - kMaxVisRows;
+        if (s_scroll < 0) s_scroll = 0;
+    }
 }
 
 void Go(Page p)
 {
     s_page = p;
     s_cursor = 0;
+    s_scroll = 0;
 }
 
 void RefillAmmo(gentity_s *ent)
@@ -423,14 +440,29 @@ void Activate(gentity_s *ent, int id, int dir)
     switch (id)
     {
     case GO_SETTINGS_A54: Go(SETTINGS_A54); return;
+    case A54_APPLY_CRISP:
+        DvarSetAny("nx_fpsLimit", 60.0f); DvarSetAny("com_maxfps", 60.0f); DvarSetAny("r_vsync", 0.0f);
+        DvarSetAny("r_picmip_manual", 1.0f); DvarSetAny("r_picmip", 1.0f); DvarSetAny("r_picmip_bump", 1.0f); DvarSetAny("r_picmip_spec", 1.0f);
+        DvarSetAny("sm_enable", 0.0f); DvarSetAny("r_dof_enable", 0.0f); DvarSetAny("r_distortion", 0.0f);
+        DvarSetAny("r_glow", 1.0f); DvarSetAny("fx_marks", 1.0f); DvarSetAny("r_aaSamples", 1.0f);
+        DvarSetAny("r_texFilterAnisoMax", 4.0f); DvarSetAny("r_lodScaleRigid", 1.15f); DvarSetAny("r_lodScaleSkinned", 1.15f);
+        DvarSetAny("r_dlightLimit", 2.0f); DvarSetAny("cg_brass", 0.0f); DvarSetAny("ragdoll_max_simulating", 2.0f);
+        DvarSetAny("t5_viewDistance", 3500.0f); DvarSetAny("fx_density", 0.60f);
+        Notice("A54 Crisp 60 FPS Applied"); return;
     case A54_APPLY_FIX:
-        DvarSetAny("com_maxfps", 40.0f); DvarSetAny("r_picmip_manual", 1.0f); DvarSetAny("r_picmip", 2.0f); DvarSetAny("r_picmip_bump", 3.0f); DvarSetAny("r_picmip_spec", 3.0f);
-        DvarSetAny("sm_enable", 0.0f); DvarSetAny("r_dof_enable", 0.0f); DvarSetAny("r_glow", 0.0f); DvarSetAny("fx_marks", 0.0f); DvarSetAny("r_aaSamples", 1.0f);
-        DvarSetAny("r_texFilterAnisoMax", 2.0f); DvarSetAny("r_lodScaleRigid", 2.0f); DvarSetAny("r_lodScaleSkinned", 2.0f); DvarSetAny("cg_brass", 0.0f);
-        DvarSetAny("ragdoll_max_simulating", 0.0f); DvarSetAny("t5_viewDistance", 2000.0f); DvarSetAny("fx_density", 0.35f);
-        Notice("A54 Anti-Stutter Applied (40 FPS, Mali-G68 Tuned)"); return;
-    case A54_FPS: { const int f[] = { 30, 40, 45, 60, 0 }; int cur = DvarInt("com_maxfps", 40), idx = 1; for (int i=0;i<5;++i) if (f[i]==cur){idx=i;break;} idx=(idx+(dir<0?4:1))%5; DvarSetAny("com_maxfps", (float)f[idx]); Notice(f[idx]==0?"FPS: Unlimited":"FPS Limit: "+std::to_string(f[idx])); return; }
+        DvarSetAny("nx_fpsLimit", 60.0f); DvarSetAny("com_maxfps", 60.0f); DvarSetAny("r_vsync", 0.0f);
+        DvarSetAny("r_picmip_manual", 1.0f); DvarSetAny("r_picmip", 2.0f); DvarSetAny("r_picmip_bump", 2.0f); DvarSetAny("r_picmip_spec", 2.0f);
+        DvarSetAny("sm_enable", 0.0f); DvarSetAny("r_dof_enable", 0.0f); DvarSetAny("r_distortion", 0.0f);
+        DvarSetAny("r_glow", 0.0f); DvarSetAny("fx_marks", 0.0f); DvarSetAny("r_aaSamples", 1.0f);
+        DvarSetAny("r_texFilterAnisoMax", 2.0f); DvarSetAny("r_lodScaleRigid", 1.6f); DvarSetAny("r_lodScaleSkinned", 1.6f);
+        DvarSetAny("r_dlightLimit", 1.0f); DvarSetAny("cg_brass", 0.0f); DvarSetAny("ragdoll_max_simulating", 0.0f);
+        DvarSetAny("t5_viewDistance", 2000.0f); DvarSetAny("fx_density", 0.35f);
+        Notice("A54 Max FPS Applied (60 FPS)"); return;
+    case A54_FPS: { const int f[] = { 30, 40, 45, 60, 90, 120, 0 }; const int nx = DvarInt("nx_fpsLimit", -1); int cur = nx >= 0 ? nx : DvarInt("com_maxfps", 60), idx = 3; for (int i=0;i<7;++i) if (f[i]==cur){idx=i;break;} idx=(idx+(dir<0?6:1))%7; DvarSetAny("nx_fpsLimit", (float)f[idx]); DvarSetAny("com_maxfps", (float)f[idx]); Notice(f[idx]==0?"FPS: Unlimited":"FPS Limit: "+std::to_string(f[idx])); return; }
+    case A54_TEX: { const int p[] = { 0, 1, 2, 3 }; int cur = DvarInt("r_picmip", 1), idx = 1; for (int i=0;i<4;++i) if (p[i]==cur){idx=i;break;} idx=(idx+(dir<0?3:1))%4; DvarSetAny("r_picmip_manual", 1.0f); DvarSetAny("r_picmip", (float)p[idx]); DvarSetAny("r_picmip_bump", (float)p[idx]); DvarSetAny("r_picmip_spec", (float)p[idx]); Notice("Texture Detail: " + std::string(p[idx]==0?"Ultra":p[idx]==1?"High":p[idx]==2?"Med":"Low")); return; }
     case A54_SHADOW: { bool c = DvarOn("sm_enable"); DvarSetAny("sm_enable", c ? 0.0f : 1.0f); Notice(std::string("Shadows: ") + (c ? "OFF" : "ON")); return; }
+    case A54_GLOW: { bool c = DvarOn("r_glow"); DvarSetAny("r_glow", c ? 0.0f : 1.0f); Notice(std::string("Glow Bloom: ") + (c ? "OFF" : "ON")); return; }
+    case A54_MARKS: { bool c = DvarOn("fx_marks"); DvarSetAny("fx_marks", c ? 0.0f : 1.0f); Notice(std::string("Bullet Marks: ") + (c ? "OFF" : "ON")); return; }
     case A54_FX: { const float v[]={0.35f,0.6f,1.0f}; float c=DvarFloat("fx_density",1.0f); int i=c<0.45f?0:(c<0.8f?1:2); i=(i+(dir<0?2:1))%3; DvarSetAny("fx_density",v[i]); Notice("Effects Density: "+std::to_string((int)(v[i]*100.0f))+"%"); return; }
     case A54_VIEWDIST: { const int d[]={1200,2000,3500,6000,0}; int c=DvarInt("t5_viewDistance",0), idx=1; for(int i=0;i<5;++i) if(d[i]==c){idx=i;break;} idx=(idx+(dir<0?4:1))%5; DvarSetAny("t5_viewDistance",(float)d[idx]); Notice("View Distance: "+(d[idx]==0?"Full":std::to_string(d[idx]))); return; }
     case A54_CODM: { bool on=!(DvarOn("bo1_touch_adsfire")||DvarOn("bo1_touch_prone")); DvarSetAny("bo1_touch_adsfire",on?1.0f:0.0f); DvarSetAny("bo1_touch_prone",on?1.0f:0.0f); DvarSetAny("bo1_touch_sticks",on?1.0f:0.0f); Notice(std::string("CODM Extra Controls: ")+(on?"ON":"OFF")); return; }
@@ -680,25 +712,52 @@ bool T5_ModMenu_Tap(float x, float y)
     }
     if (!s_open)
         return false;
-    if (x >= s_rowX && x <= s_rowX + s_rowW && y >= s_rowY && s_rowH > 0)
+    if (x < s_rowX || x > s_rowX + s_rowW || y < s_panelTop || y > s_panelBottom)
     {
-        const int row = int((y - s_rowY) / s_rowH);
-        if (row >= 0 && row < (int)s_rows.size())
+        s_open = false;
+        return true;
+    }
+    if (y < s_rowY)
+    {
+        if (x >= s_rowX + s_rowW * 0.72f)
+            Back();
+        return true;
+    }
+    if (s_rowH > 0)
+    {
+        const int vis = (int)s_rows.size() > kMaxVisRows ? kMaxVisRows : (int)s_rows.size();
+        const int vrow = int((y - s_rowY) / s_rowH);
+        if (vrow >= 0 && vrow < vis)
         {
-            s_cursor = row;
-            // a tap on the value side cycles backwards for values, like left on a pad
-            Choose(0);
+            const int idx = s_scroll + vrow;
+            if (idx >= 0 && idx < (int)s_rows.size())
+            {
+                s_cursor = idx;
+                int dir = 0;
+                if (!s_rows[idx].value.empty() && s_rows[idx].value != ">" && s_rows[idx].value != "<")
+                {
+                    if (x >= s_rowX + s_rowW * 0.78f) dir = 1;
+                    else if (x >= s_rowX + s_rowW * 0.54f) dir = -1;
+                }
+                Choose(dir);
+                return true;
+            }
+        }
+        // Footer tap: up/down page or close
+        if ((int)s_rows.size() > kMaxVisRows && y >= s_rowY + vis * s_rowH)
+        {
+            if (x < s_rowX + s_rowW * 0.5f) { s_scroll = s_scroll > 0 ? s_scroll - 1 : 0; s_cursor = s_scroll; }
+            else { int maxS = (int)s_rows.size() - kMaxVisRows; s_scroll = s_scroll < maxS ? s_scroll + 1 : maxS; s_cursor = s_scroll; }
             return true;
         }
     }
-    return true;   // the title row: the menu's own, does nothing
+    return true;
 }
 
 bool T5_ModMenu_Covers(float x, float y)
 {
     if (s_btnS > 0 && x >= s_btnX && x <= s_btnX + s_btnS && y >= s_btnY && y <= s_btnY + s_btnS)
         return true;
-    // only the panel itself: the move stick and the buttons around it stay usable while it is open
     return s_open && x >= s_rowX && x <= s_rowX + s_rowW && y >= s_panelTop && y <= s_panelBottom;
 }
 
@@ -785,7 +844,8 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     const float headH = 54.0f * u, footH = 30.0f * u;
     const float top = 84.0f * u;
     s_rowY = top + headH;            // the rows start under the header (tap and cover use s_rowY - s_rowH)
-    const float rowsH = s_rowH * (float)s_rows.size();
+    const int visCount = (int)s_rows.size() > kMaxVisRows ? kMaxVisRows : (int)s_rows.size();
+    const float rowsH = s_rowH * (float)visCount;
     s_panelTop = top;
     s_panelBottom = top + headH + rowsH + footH;
     const float shadow[4] = { 0.0f, 0.0f, 0.0f, 0.35f };
@@ -821,17 +881,18 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
         R_AddCmdDrawText((char *)titles[s_page], 0x7FFFFFFF, font, s_rowX + s_rowW - 22.0f * u - pw, titleY - 2.0f * u, sc, sc, 0.0f,
                          dim, 0);
     }
-    // rows
-    for (size_t i = 0; i < s_rows.size(); ++i)
+    // rows (scrolled window of up to kMaxVisRows)
+    for (int vIdx = 0; vIdx < visCount; ++vIdx)
     {
-        const float y = s_rowY + s_rowH * (float)i;
+        const size_t i = (size_t)(s_scroll + vIdx);
+        const float y = s_rowY + s_rowH * (float)vIdx;
         const bool sel = (int)i == s_cursor;
         if (sel)
         {
             R_AddCmdDrawStretchPic(s_rowX + 1.0f * u, y, s_rowW - 2.0f * u, s_rowH, 0, 0, 1, 1, hi, white);
             R_AddCmdDrawStretchPic(s_rowX + 1.0f * u, y, 4.0f * u, s_rowH, 0, 0, 1, 1, headLine, white);
         }
-        if (i + 1 < s_rows.size())
+        if (vIdx + 1 < visCount)
             R_AddCmdDrawStretchPic(s_rowX + 18.0f * u, y + s_rowH - 1.0f * u, s_rowW - 36.0f * u, 1.0f * u, 0, 0, 1, 1, sep, white);
         const bool isBack = s_rows[i].id == BACK || s_rows[i].id == CLOSE;
         R_AddCmdDrawText((char *)s_rows[i].label.c_str(), 0x7FFFFFFF, font, s_rowX + 24.0f * u, y + s_rowH * 0.5f + textH * 0.35f,
@@ -862,8 +923,10 @@ void T5_ModMenu_Draw(int localClientNum, float W, float H, bool touchButton)
     }
     // footer: how to use it
     {
-        const char *hint = touchButton ? "Tap a row to choose  -  tap JOOL to close"
-                                       : "A choose   B back   Left / Right change   hold L3 + R3 close";
+        const char *hint = (int)s_rows.size() > kMaxVisRows
+                               ? "< Scroll Up   |   Scroll Down >   (tap header right: Back)"
+                               : (touchButton ? "Tap row (left/right for values)  -  tap JOOL to close"
+                                              : "A choose   B back   Left / Right change   hold L3 + R3 close");
         const float hsc = 0.6f * u;
         const float hw = (float)R_TextWidth(hint, 0x7FFFFFFF, font) * hsc;
         R_AddCmdDrawText((char *)hint, 0x7FFFFFFF, font, s_rowX + (s_rowW - hw) * 0.5f, s_rowY + rowsH + footH * 0.5f + 6.0f * u,

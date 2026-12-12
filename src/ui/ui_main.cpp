@@ -3900,7 +3900,7 @@ void __cdecl UI_KeyEvent(int localClientNum, int key, int down)
     // pointer is now, before the click is handled. A tap moves the pointer and clicks in the same frame, and the
     // click used to arrive while the cursor was still hidden, so it selected nothing. The pointer otherwise
     // only shows the cursor again when it moves (UI_MouseEvent).
-    if (!controller && down && key == K_MOUSE1 && !uiInfo->uiDC.isCursorVisible && g_wv.hWnd)
+    if (!controller && down && (key == K_MOUSE1 || key == K_MOUSE2 || key == K_MOUSE3) && g_wv.hWnd)
     {
         POINT p;
         if (GetCursorPos(&p) && ScreenToClient(g_wv.hWnd, &p))

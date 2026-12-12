@@ -331,9 +331,14 @@ public class LauncherActivity extends Activity {
     /** editor della disposizione dei comandi touch, a tutto schermo come in partita */
     private void showTouchLayout(String mode) {
         mSettings.save(this);
-        mTouchLayout = new TouchLayoutView(this, mSettings.touchScale / 100.0f, mode, () -> {
-            toast("Touch layout saved");
-            leaveTouchLayout();
+        mTouchLayout = new TouchLayoutView(this, mSettings.touchScale / 100.0f, mode, new TouchLayoutView.Listener() {
+            @Override public void onDone() {
+                toast("Touch layout & custom buttons saved");
+                leaveTouchLayout();
+            }
+            @Override public void onCancel() {
+                leaveTouchLayout();
+            }
         });
         setContentView(mTouchLayout);
         // a tutto schermo come in partita: le posizioni sono frazioni dello schermo
@@ -1244,9 +1249,10 @@ public class LauncherActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------------- preset grafici
-    private static final String[] PRESET_LABELS = { "Galaxy A54 (40 FPS)", "Potato", "Battery", "Balanced", "Quality", "Smooth" };
+    private static final String[] PRESET_LABELS = { "Galaxy A54 (60 FPS Crisp)", "Galaxy A54 (Max FPS)", "Potato", "Battery", "Balanced", "Quality", "Smooth" };
     private static final String[] PRESET_HINTS = {
-        "720p FSR, locked 40 FPS, Mali-G68 anti-stutter optimizations & Cortex-A78 thread affinity",
+        "720p SGSR 1.5x sharp, High textures & glow, 60 FPS, shadows/DOF off: best visuals + steady 60 FPS on Mali-G68",
+        "630p SGSR, 60 FPS max headroom for Round 30+ Zombies & heavy smoke",
         "360p, Potato quality, 30 FPS, no extras: for weak devices, as light as it gets",
         "720p, low quality, 30 FPS: cooler and longer battery",
         "About 900p, medium quality, 60 FPS, FXAA: the best mix for most devices",
@@ -1269,32 +1275,49 @@ public class LauncherActivity extends Activity {
         int[] screen = T5Settings.screenSize(this);
         int h;
         switch (p) {
-            case 0:
+            case 0: // Galaxy A54 (60 FPS Crisp)
                 h = nearestHeight(720);
+                mSettings.quality = 6;
+                mSettings.fps = 60;
+                mSettings.upscaler = 0;
+                mSettings.sharpness = 150;
+                mSettings.postAa = 0;
+                mSettings.effects = 1;
+                mSettings.viewDistance = 2;
+                mSettings.shadows = 1;
+                mSettings.modelDetail = 0;
+                mSettings.vsync = false;
+                mSettings.modMenu = true;
+                mSettings.touchAdsFire = true;
+                mSettings.touchSticks = true;
+                mSettings.touchProne = true;
+                mSettings.lsfg = false;
+                break;
+            case 1: // Galaxy A54 (Max FPS)
+                h = nearestHeight(630);
                 mSettings.quality = 5;
-                mSettings.fps = 40;
-                mSettings.upscaler = 1;
+                mSettings.fps = 60;
+                mSettings.upscaler = 0;
                 mSettings.sharpness = 150;
                 mSettings.postAa = 0;
                 mSettings.effects = 2;
                 mSettings.viewDistance = 3;
                 mSettings.shadows = 1;
                 mSettings.modelDetail = 4;
+                mSettings.vsync = false;
                 mSettings.modMenu = true;
-                mSettings.touchAdsFire = true;
-                mSettings.touchSticks = true; mSettings.touchProne = true;
                 mSettings.lsfg = false;
                 break;
-            case 1: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 3; break;
-            case 2: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; mSettings.viewDistance = 1; break;
-            case 3: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
-            case 4: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
+            case 2: h = nearestHeight(360); mSettings.quality = 3; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 2; mSettings.viewDistance = 3; break;
+            case 3: h = nearestHeight(720); mSettings.quality = 0; mSettings.fps = 30; mSettings.postAa = 0; mSettings.effects = 1; mSettings.viewDistance = 1; break;
+            case 4: h = nearestHeight(900); mSettings.quality = 1; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
+            case 5: h = 0; mSettings.quality = 2; mSettings.fps = 60; mSettings.postAa = 1; mSettings.effects = 0; mSettings.viewDistance = 0; break;
             default: h = nearestHeight(720); mSettings.quality = 1; mSettings.fps = 120; mSettings.postAa = 1; mSettings.effects = 1; mSettings.viewDistance = 0; break;
         }
         mSettings.renderHeight = h;
         mSettings.resolution = h == 0 || screen[1] <= 0 ? 100 : Math.round(h * 100f / screen[1]);
-        if (p != 0) mSettings.upscaler = 0;
-        if (p == 1) { // Potato: anche le scritte a schermo che costano qualcosa
+        if (p > 1) mSettings.upscaler = 0;
+        if (p == 2) { // Potato: anche le scritte a schermo che costano qualcosa
             mSettings.dxvkHud = false;
             mSettings.lsfg = false;
         }
@@ -1539,8 +1562,8 @@ public class LauncherActivity extends Activity {
         choice("Virtual controls", "When the touch buttons are shown",
             new String[] { "Automatic (hidden with a controller)", "Always visible", "Off" },
             mSettings.virtualControls, which -> mSettings.virtualControls = which);
-        card("Edit layout", "Move and resize the on-screen buttons. Campaign, Zombies and Multiplayer each keep their own "
-            + "layout (also in game: Pause > Touch controls layout)", null, chevron(), v ->
+        card("Edit layout & custom buttons", "Move, resize, hide/show buttons and add custom action buttons (Drop-Shot, Dive, Auto-Sprint, Cmds). "
+            + "Also in game: JOOL button > Edit Touch Layout", null, chevron(), v ->
             new AlertDialog.Builder(this, dialogTheme())
                 .setTitle("Edit the layout for")
                 .setItems(new String[] { "Campaign", "Zombies", "Multiplayer" },
@@ -1562,6 +1585,11 @@ public class LauncherActivity extends Activity {
         toggle("L3 and R3 buttons", "Two extra buttons for the stick clicks, for mods and menus that use them. "
             + "Sprint and melee still work as before. Move or resize them in the layout editor", mSettings.touchSticks,
             v -> mSettings.touchSticks = v != 0);
+        section("CUSTOM BUTTON COMMANDS", "Console commands triggered by CMD1 / CMD2 custom buttons");
+        field("Custom Command 1 (CMD1)", "Executed when tapping a CMD1 custom button", mSettings.touchCmd1, false,
+            v -> mSettings.touchCmd1 = v);
+        field("Custom Command 2 (CMD2)", "Executed when tapping a CMD2 custom button", mSettings.touchCmd2, false,
+            v -> mSettings.touchCmd2 = v);
         section("GYRO AIMING", "Aim by moving the device");
         choice("Gyro aiming", null, T5Settings.GYRO_LABELS, Math.max(0, Math.min(2, mSettings.gyro)), which -> mSettings.gyro = which);
         if (mSettings.gyro != 0) {

@@ -126,6 +126,11 @@ itemDef_s *g_bindItem;
 int mouseLocationX = 2147483647;
 int mouseLocationY = 2147483647;
 int mouseTimeUntilReadyToMove;
+#ifdef T5_POSIX
+bool T5_PointerIsTouch();
+#else
+static inline bool T5_PointerIsTouch() { return false; }
+#endif
 int lastListBoxClickTime;
 int g_waitingForKey;
 int inHandleKey;
@@ -5377,7 +5382,7 @@ void    Menus_SetupOpenMenu(int localClientNum, UiContext *dc, menuDef_t *menu)
     {
         mouseLocationX = INT_MIN;
         mouseLocationY = INT_MIN;
-        mouseTimeUntilReadyToMove = Sys_Milliseconds() + 500;
+        mouseTimeUntilReadyToMove = T5_PointerIsTouch() ? 0 : (Sys_Milliseconds() + 500);
     }
 
     if (menu->soundName)
@@ -6234,8 +6239,9 @@ void    Menu_HandleKey(int localClientNum, UiContext *dc, menuDef_t *menu, int k
     overItem = 0;
     item = 0;
     inHandler = 0;
+    const bool allowDuringAnim = T5_PointerIsTouch() && (key == 200 || key == 201 || key == 202 || key == 27 || key == K_BUTTON_B);
     if ((Window_GetDynamicFlags(dc->contextIndex, &menu->window) & 0xE2000) != 0
-        || Menu_ItemsAreAnimating(localClientNum, dc, menu))
+        || (!allowDuringAnim && Menu_ItemsAreAnimating(localClientNum, dc, menu)))
     {
         return;
     }
@@ -6288,6 +6294,13 @@ void    Menu_HandleKey(int localClientNum, UiContext *dc, menuDef_t *menu, int k
                     || inHandleKey
                     || key != 200 && key != 201 && key != 202)
                 {
+                    if (down && !itemCapture && (key == 200 || key == 201 || key == 202) && dc->isCursorVisible)
+                    {
+                        mouseLocationX = INT_MIN;
+                        mouseLocationY = INT_MIN;
+                        mouseTimeUntilReadyToMove = 0;
+                        Display_MouseMove(localClientNum, dc);
+                    }
                     for (i = 0; i < menu->itemCount; ++i)
                     {
                         if (Item_IsVisible(localClientNum, dc->contextIndex, menu->items[i]))
@@ -7776,6 +7789,16 @@ void __cdecl Item_StartCapture(int localClientNum, UiContext *dc, itemDef_s *ite
             captureFunc = (void (__cdecl *)(int, UiContext *, void *))Scroll_ListBox_ThumbFunc;
             itemCapture = item;
         }
+        else if ( T5_PointerIsTouch() && Item_ListBox_RequiresScroll(localClientNum, dc->contextIndex, item) )
+        {
+            scrollInfo.scrollKey = key;
+            scrollInfo.item = item;
+            *(cursor_t *)&scrollInfo.xStart = dc->cursor;
+            captureData = &scrollInfo;
+            captureFunc = (void (__cdecl *)(int, UiContext *, void *))Scroll_ListBox_ThumbFunc;
+            scrollInfo.adjustValue = -9999; // marker: touch body drag scrolling
+            itemCapture = item;
+        }
     }
     else if ( type == 8 && (Item_Slider_OverSlider(dc->contextIndex, item, dc->cursor.x, dc->cursor.y) & 0x400) != 0 )
     {
@@ -7792,12 +7815,25 @@ int __cdecl Item_Slider_OverSlider(int contextIndex, itemDef_s *item, float x, f
 {
     rectDef_s r; // [esp+8h] [ebp-1Ch] BYREF
     const rectDef_s *rect; // [esp+20h] [ebp-4h]
+    editFieldDef_s *editDef = Item_GetEditFieldDef(item);
+    textDef_s *textDefPtr = Item_GetTextDef(item);
 
     rect = Window_GetRect(&item->window);
-    r.x = Item_Slider_ThumbPosition(item) - 5.0;
-    r.y = rect->y - 2.0;
-    r.w = 10.0f;
-    r.h = 20.0f;
+    if ( T5_PointerIsTouch() && editDef && textDefPtr )
+    {
+        float trackX = Item_GetRectPlacementX(textDefPtr->textAlignMode & 3, rect->x + textDefPtr->textalignx, rect->w, 100.0);
+        r.x = trackX - 8.0f;
+        r.y = rect->y - 6.0f;
+        r.w = 116.0f;
+        r.h = (rect->h > 20.0f ? rect->h : 20.0f) + 12.0f;
+    }
+    else
+    {
+        r.x = Item_Slider_ThumbPosition(item) - 5.0;
+        r.y = rect->y - 2.0;
+        r.w = 10.0f;
+        r.h = 20.0f;
+    }
     r.horzAlign = rect->horzAlign;
     r.vertAlign = rect->vertAlign;
     if ( Rect_ContainsPoint(contextIndex, &r, x, y) )
@@ -8006,6 +8042,28 @@ void __cdecl Scroll_ListBox_ThumbFunc(int localClientNum, UiContext *dc, scrollI
     {
         v8 = p;
         listPtr = Item_GetListBoxDef(p->item);
+        if ( listPtr && v8->adjustValue == -9999 )
+        {
+            const int maxS = (int)(uintptr_t)Item_ListBox_MaxScroll(localClientNum, dc->contextIndex, v8->item);
+            if ( maxS > 0 )
+            {
+                const bool horiz = Window_IsHorizontal(&v8->item->window);
+                const float step = horiz ? (listPtr->elementWidth > 4.0f ? listPtr->elementWidth : 32.0f)
+                                         : (listPtr->elementHeight > 4.0f ? listPtr->elementHeight : 16.0f);
+                const float delta = horiz ? (v8->xStart - dc->cursor.x) : (v8->yStart - dc->cursor.y);
+                const int steps = (int)(delta / step);
+                if ( steps != 0 )
+                {
+                    int np = listPtr->startPos[dc->contextIndex] + steps;
+                    if ( np < 0 ) np = 0;
+                    if ( np > maxS ) np = maxS;
+                    listPtr->startPos[dc->contextIndex] = np;
+                    if ( horiz ) v8->xStart -= (float)steps * step;
+                    else v8->yStart -= (float)steps * step;
+                }
+            }
+            return;
+        }
         if ( listPtr )
         {
             if ( Window_IsHorizontal(&v8->item->window) )
@@ -9273,7 +9331,7 @@ int __cdecl Menu_HandleMouseMove(int localClientNum, UiContext *dc, menuDef_t *m
         return 0;
     if ( g_waitingForKey )
         return 0;
-    if ( Menu_ItemsAreAnimating(localClientNum, dc, menu) )
+    if ( !T5_PointerIsTouch() && Menu_ItemsAreAnimating(localClientNum, dc, menu) )
     {
         mouseLocationX = 0x80000000;
         mouseLocationY = 0x80000000;

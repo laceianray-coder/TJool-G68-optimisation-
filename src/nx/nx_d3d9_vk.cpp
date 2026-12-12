@@ -31,6 +31,11 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <sys/stat.h>
+#ifdef __ANDROID__
+#include <sched.h>
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
 #include <unistd.h>
 #include <time.h>
 
@@ -2226,6 +2231,32 @@ static bool nxVkSpirvKnown(uint64_t hash)
 
 static void nxVkPipeWorker(void)
 {
+#ifdef __ANDROID__
+    // Run background SPIR-V / pipeline compilation at lower priority on efficiency cores so A78 gameplay threads never stall
+    setpriority(PRIO_PROCESS, 0, 5);
+    const int ncpu = (int)sysconf(_SC_NPROCESSORS_CONF);
+    long topFreq = 0, freqs[16] = {};
+    const int lim = ncpu > 16 ? 16 : ncpu;
+    for (int c = 0; c < lim; ++c) {
+        char fp[128];
+        snprintf(fp, sizeof(fp), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", c);
+        if (FILE *ff = fopen(fp, "r")) {
+            if (fscanf(ff, "%ld", &freqs[c]) == 1 && freqs[c] > topFreq) topFreq = freqs[c];
+            fclose(ff);
+        }
+    }
+    cpu_set_t cpuset;
+    CPU_ZERO(&cpuset);
+    int little = 0;
+    for (int c = 0; c < lim; ++c) {
+        if (topFreq > 0 ? (freqs[c] > 0 && freqs[c] * 4 < topFreq * 3) : (lim >= 8 && c < 4)) {
+            CPU_SET(c, &cpuset);
+            ++little;
+        }
+    }
+    if (little > 0)
+        sched_setaffinity(0, sizeof(cpuset), &cpuset);
+#endif
     for (;;) {
         NxVkPipeDesc *d;
         {

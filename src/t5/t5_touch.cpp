@@ -19,6 +19,7 @@
 #include <gfx_d3d/r_init.h>
 #include <gfx_d3d/r_material.h>
 #include <gfx_d3d/r_rendercmds.h>
+#include <qcommon/cmd.h>
 #include <qcommon/common.h>
 #include <universal/dvar.h>
 #include <ui/ui_main.h>
@@ -40,7 +41,8 @@ extern "C" void bo1_inject_mouse_delta(int dx, int dy); // sdl_user32.cpp (dentr
 namespace
 {
 const dvar_s *bo1_touch, *bo1_touch_opacity, *bo1_touch_scale, *bo1_touch_look, *bo1_touch_autohide, *bo1_touch_smooth,
-    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks, *bo1_touch_prone, *bo1_touch_deadzone, *bo1_touch_stick_sens;
+    *bo1_touch_button_look, *bo1_touch_adsfire, *bo1_touch_sticks, *bo1_touch_prone, *bo1_touch_deadzone, *bo1_touch_stick_sens,
+    *bo1_touch_cmd1, *bo1_touch_cmd2;
 
 enum Role
 {
@@ -71,7 +73,29 @@ enum Icon
     ICON_L3,      // T5Jool: optional stick clicks (bo1_touch_sticks), a ring with the label drawn over it
     ICON_R3,
     ICON_PRONE,
+    ICON_CUSTOM,
     ICON_COUNT
+};
+
+// Custom button actions (file indices 21..26 -> mem indices 20..25)
+enum CustomAction
+{
+    ACT_NONE = 0,
+    ACT_DROP = 1,       // Drop-shot: prone + fire
+    ACT_DIVE = 2,       // Dolphin dive: sprint + prone hold
+    ACT_AUTOSPRINT = 3, // Toggle continuous sprint forward
+    ACT_ADSFIRE = 4,    // Aim + Fire
+    ACT_YY = 5,         // Quick Y-Y weapon swap cancel
+    ACT_MELEE = 6,      // Instant melee
+    ACT_JOOL = 7,       // Open Jool Menu
+    ACT_CMD1 = 8,       // Execute bo1_touch_cmd1
+    ACT_CMD2 = 9,       // Execute bo1_touch_cmd2
+    ACT_COUNT
+};
+const char *const kActionShort[ACT_COUNT] = { "OFF", "DROP", "DIVE", "RUN", "ADS+F", "Y-Y", "KNIFE", "JOOL", "CMD1", "CMD2" };
+const char *const kActionDesc[ACT_COUNT] = {
+    "Hidden", "Drop-Shot (Prone+Fire)", "Dolphin Dive", "Auto-Sprint Toggle",
+    "ADS + Fire", "Quick Y-Y Swap", "Panic Knife", "Jool Menu", "Custom Cmd 1", "Custom Cmd 2"
 };
 
 struct Button
@@ -111,8 +135,17 @@ const Button s_buttons[] = {
     { ICON_L3, XINPUT_GAMEPAD_LEFT_THUMB, 0, -250, 470, 30, false, false },
     { ICON_R3, XINPUT_GAMEPAD_RIGHT_THUMB, 0, 500, 230, 30, false, false },
     { ICON_PRONE, XINPUT_GAMEPAD_B, 4, 150, 420, 34, false, false },
+    // T5Jool v2: 6 customizable action/command buttons (file indices 21..26)
+    { ICON_CUSTOM, 0, 10, 440, 360, 34, false, true },
+    { ICON_CUSTOM, 0, 11, -240, 360, 34, false, false },
+    { ICON_CUSTOM, 0, 12, 540, 360, 32, false, false },
+    { ICON_CUSTOM, 0, 13, 540, 460, 32, false, false },
+    { ICON_CUSTOM, 0, 14, -340, 360, 32, false, false },
+    { ICON_CUSTOM, 0, 15, -340, 460, 32, false, false },
 };
 const int BUTTON_COUNT = (int)(sizeof(s_buttons) / sizeof(s_buttons[0]));
+constexpr int CUSTOM_START = 20;
+constexpr int CUSTOM_COUNT = 6;
 
 // T5Jool: in the menus a tap works the item under the finger; these pad buttons cover what menus
 // ask for on a controller (back, the X / Y prompts, tabs, start). Same style as the in-game controls:
@@ -126,24 +159,28 @@ struct MenuButton
     int icon = -1;   // an arrow from the in-game icons instead of the label
 };
 const MenuButton s_menuButtons[] = {
-    { "A", XINPUT_GAMEPAD_A, 120, 62, 34, false },
-    { "B", XINPUT_GAMEPAD_B, 52, 130, 34, false },
-    { "X", XINPUT_GAMEPAD_X, 188, 130, 34, false },
-    { "Y", XINPUT_GAMEPAD_Y, 120, 198, 34, false },
-    { "LB", XINPUT_GAMEPAD_LEFT_SHOULDER, -56, 44, 30, true },
-    { "RB", XINPUT_GAMEPAD_RIGHT_SHOULDER, 56, 44, 30, true },
-    { "LT", 0, -130, 44, 26, true },
-    { "RT", 0, 130, 44, 26, true },
-    { "START", XINPUT_GAMEPAD_START, 214, 44, 26, true },
-    { "BACK", XINPUT_GAMEPAD_BACK, -214, 44, 26, true },
+    { "A", XINPUT_GAMEPAD_A, 120, 62, 32, false },
+    { "B", XINPUT_GAMEPAD_B, 52, 130, 32, false },
+    { "X", XINPUT_GAMEPAD_X, 188, 130, 32, false },
+    { "Y", XINPUT_GAMEPAD_Y, 120, 198, 32, false },
+    { "LB", XINPUT_GAMEPAD_LEFT_SHOULDER, -52, 42, 26, true },
+    { "RB", XINPUT_GAMEPAD_RIGHT_SHOULDER, 52, 42, 26, true },
+    { "LT", 0, -116, 42, 24, true },
+    { "RT", 0, 116, 42, 24, true },
+    { "START", XINPUT_GAMEPAD_START, 184, 42, 24, true },
+    { "BACK", XINPUT_GAMEPAD_BACK, -184, 42, 24, true },
     // D-pad bottom left: move the selection without aiming a finger at the items
-    { "", XINPUT_GAMEPAD_DPAD_UP, -130, 198, 34, false, ICON_UP },
-    { "", XINPUT_GAMEPAD_DPAD_DOWN, -130, 62, 34, false, ICON_DOWN },
-    { "", XINPUT_GAMEPAD_DPAD_LEFT, -62, 130, 34, false, ICON_LEFT },
-    { "", XINPUT_GAMEPAD_DPAD_RIGHT, -198, 130, 34, false, ICON_RIGHT },
+    { "", XINPUT_GAMEPAD_DPAD_UP, -130, 198, 32, false, ICON_UP },
+    { "", XINPUT_GAMEPAD_DPAD_DOWN, -130, 62, 32, false, ICON_DOWN },
+    { "", XINPUT_GAMEPAD_DPAD_LEFT, -62, 130, 32, false, ICON_LEFT },
+    { "", XINPUT_GAMEPAD_DPAD_RIGHT, -198, 130, 32, false, ICON_RIGHT },
+    // Compact top-edge menu controls (always available without covering menu lists/options)
+    { "BACK", XINPUT_GAMEPAD_B, -52, 100, 24, true },
+    { "PAD", 0, 52, 100, 24, true },
 };
 const int MENU_BUTTON_COUNT = (int)(sizeof(s_menuButtons) / sizeof(s_menuButtons[0]));
-const int MENU_LT = 6, MENU_RT = 7;
+const int MENU_LT = 6, MENU_RT = 7, MENU_COMPACT_BACK = 14, MENU_PAD_TOGGLE = 15;
+bool s_menuPadFull = false;
 
 struct Finger
 {
@@ -155,7 +192,7 @@ struct Finger
     unsigned t0;  // SDL_GetTicks at the touch (aim + fire: when to start firing)
 };
 
-std::mutex s_lock;
+std::recursive_mutex s_lock;
 Finger s_fingers[10];
 int s_fingerCount;
 bool s_inGame;     // aggiornato a ogni frame da BO1Touch_Draw
@@ -179,7 +216,14 @@ struct Placement
     float nx, ny;  // centro in frazioni dello schermo
     float scale;   // dimensione rispetto alla predefinita
 };
-Placement s_place[32];
+Placement s_place[36];
+bool s_btnHidden[36];
+int s_customAction[CUSTOM_COUNT] = { ACT_DROP, ACT_DIVE, ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE };
+char s_customLabel[CUSTOM_COUNT][16] = { "DROP", "DIVE", "C3", "C4", "C5", "C6" };
+bool s_customDrawerOpen = false;
+bool s_autoSprint = false;
+unsigned s_yyUntil = 0;
+unsigned s_diveUntil = 0;
 bool s_layoutLoaded;
 bool s_editing;
 int s_selected = -1;            // pulsante (o BUTTON_COUNT = levetta) selezionato nell'editor
@@ -224,10 +268,24 @@ int MemIndex(int file)
     return m >= 0 && m < BUTTON_COUNT ? m : -1;
 }
 
+void ResetCustomDefaults()
+{
+    for (bool &h : s_btnHidden)
+        h = false;
+    const int defAct[CUSTOM_COUNT] = { ACT_DROP, ACT_DIVE, ACT_NONE, ACT_NONE, ACT_NONE, ACT_NONE };
+    const char *defLbl[CUSTOM_COUNT] = { "DROP", "DIVE", "C3", "C4", "C5", "C6" };
+    for (int k = 0; k < CUSTOM_COUNT; ++k)
+    {
+        s_customAction[k] = defAct[k];
+        snprintf(s_customLabel[k], sizeof(s_customLabel[k]), "%s", defLbl[k]);
+    }
+}
+
 void ResetLayout()
 {
     for (auto &p : s_place)
         p = { false, 0.0f, 0.0f, 1.0f };
+    ResetCustomDefaults();
 }
 
 void LoadLayout()
@@ -247,13 +305,37 @@ void LoadLayout()
     }
     if (f)
     {
-        int i;
-        float x, y, sc;
-        while (fscanf(f, "%d %f %f %f", &i, &x, &y, &sc) == 4)
+        char line[256];
+        while (fgets(line, sizeof(line), f))
         {
-            const int m = MemIndex(i);
-            if (m >= 0 && m <= BUTTON_COUNT)
-                s_place[m] = { x >= 0.0f, x, y, sc > 0.3f && sc < 3.0f ? sc : 1.0f };
+            int i = 0, v = 0, act = 0;
+            float x = 0.0f, y = 0.0f, sc = 1.0f;
+            char lbl[16] = "";
+            if (sscanf(line, "c %d %d %15s", &i, &act, lbl) >= 2)
+            {
+                const int m = MemIndex(i);
+                const int slot = m - CUSTOM_START;
+                if (slot >= 0 && slot < CUSTOM_COUNT)
+                {
+                    s_customAction[slot] = (act >= 0 && act < ACT_COUNT) ? act : ACT_NONE;
+                    if (lbl[0])
+                        snprintf(s_customLabel[slot], sizeof(s_customLabel[slot]), "%s", lbl);
+                    else
+                        snprintf(s_customLabel[slot], sizeof(s_customLabel[slot]), "%s", kActionShort[s_customAction[slot]]);
+                }
+            }
+            else if (sscanf(line, "h %d %d", &i, &v) == 2)
+            {
+                const int m = MemIndex(i);
+                if (m >= 0 && m < BUTTON_COUNT)
+                    s_btnHidden[m] = (v != 0);
+            }
+            else if (sscanf(line, "%d %f %f %f", &i, &x, &y, &sc) == 4)
+            {
+                const int m = MemIndex(i);
+                if (m >= 0 && m <= BUTTON_COUNT)
+                    s_place[m] = { x >= 0.0f, x, y, sc > 0.3f && sc < 3.0f ? sc : 1.0f };
+            }
         }
         fclose(f);
     }
@@ -276,6 +358,12 @@ void SaveLayout()
             if (s_place[i].moved || s_place[i].scale != 1.0f)
                 fprintf(f, "%d %.4f %.4f %.3f\n", FileIndex(i), s_place[i].moved ? s_place[i].nx : -1.0f, s_place[i].ny,
                         s_place[i].scale);
+        for (int i = 0; i < BUTTON_COUNT; ++i)
+            if (s_btnHidden[i])
+                fprintf(f, "h %d 1\n", FileIndex(i));
+        for (int k = 0; k < CUSTOM_COUNT; ++k)
+            fprintf(f, "c %d %d %s\n", FileIndex(CUSTOM_START + k), s_customAction[k],
+                    s_customLabel[k][0] ? s_customLabel[k] : kActionShort[s_customAction[k]]);
         fclose(f);
         Com_Printf(0, "T5Jool: disposizione touch salvata in %s\n", path);
     }
@@ -307,7 +395,11 @@ void StickHint(float *x, float *y)
 // T5Jool: AIM+FIRE is optional (launcher: Touch and gyro), off by default
 bool ButtonShown(int i)
 {
-    if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE)
+    if (i < 0 || i >= BUTTON_COUNT || s_btnHidden[i])
+        return false;
+    if (i >= CUSTOM_START)
+        return s_customAction[i - CUSTOM_START] != ACT_NONE;
+    if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3)
         return bo1_touch_sticks && bo1_touch_sticks->current.enabled;
     if (s_buttons[i].icon == ICON_PRONE)
         return bo1_touch_prone && bo1_touch_prone->current.enabled;
@@ -338,10 +430,21 @@ void MenuButtonCenter(int i, float *x, float *y, float *r)
     *r = b.r * u;
 }
 
+bool MenuButtonShown(int i)
+{
+    if (i == MENU_PAD_TOGGLE)
+        return true;
+    if (!s_menuPadFull)
+        return i == 4 || i == 5 || i == 8 || i == MENU_COMPACT_BACK;
+    return i != MENU_COMPACT_BACK;
+}
+
 int MenuButtonAt(float x, float y)
 {
     for (int i = 0; i < MENU_BUTTON_COUNT; ++i)
     {
+        if (!MenuButtonShown(i))
+            continue;
         float cx, cy, r;
         MenuButtonCenter(i, &cx, &cy, &r);
         const float dx = x - cx, dy = y - cy, rr = r * 1.2f;
@@ -532,6 +635,7 @@ float IconDist(int icon, float x, float y)
     case ICON_L3:
     case ICON_R3:
     case ICON_PRONE:
+    case ICON_CUSTOM:
         U(Ring(x, y, 0.66f, 0.05f));
         break;
     case ICON_PAUSE:
@@ -640,29 +744,78 @@ void Circle(Material *m, float cx, float cy, float r, const float *color)
 
 // ---- editor della disposizione
 int s_inGameProfile = 0;
-enum ToolButton { TOOL_SMALLER, TOOL_BIGGER, TOOL_PROFILE, TOOL_CODM, TOOL_RESET, TOOL_DONE, TOOL_COUNT };
-const char *const s_toolLabels[TOOL_COUNT] = { "-", "+", "Profile", "+CODM", "Reset", "Done" };
+enum ToolButton { TOOL_SMALLER, TOOL_BIGGER, TOOL_PROFILE, TOOL_CUSTOM, TOOL_HIDE, TOOL_RESET, TOOL_CANCEL, TOOL_DONE, TOOL_COUNT };
+const char *const s_toolLabels[TOOL_COUNT] = { "-", "+", "Profile", "Custom+", "Hide", "Reset", "Cancel", "Done" };
 void ApplyInGameProfile(int p) {
     ResetLayout();
     auto setP = [](int idx, float nx, float ny, float sc) { if (idx >= 0 && idx <= BUTTON_COUNT) s_place[idx] = { true, nx, ny, sc }; };
-    if (p == 1) { setP(0,0.88f,0.72f,1.25f); setP(1,0.76f,0.76f,1.15f); if (BUTTON_COUNT>16) setP(16,0.84f,0.48f,1.10f); }
+    if (p == 1) { setP(0,0.88f,0.72f,1.25f); setP(1,0.76f,0.76f,1.15f); setP(16,0.84f,0.48f,1.10f); }
     else if (p == 2) { setP(3,0.90f,0.22f,1.20f); setP(0,0.90f,0.65f,1.30f); setP(1,0.78f,0.68f,1.10f); setP(11,0.12f,0.25f,1.35f); }
-    else if (p == 3) { setP(11,0.12f,0.22f,1.40f); setP(1,0.88f,0.20f,1.35f); if (BUTTON_COUNT>16) setP(16,0.82f,0.58f,1.25f); setP(3,0.93f,0.42f,1.25f); setP(4,0.93f,0.75f,1.25f); if (BUTTON_COUNT>19) setP(19,0.84f,0.82f,1.15f); setP(2,0.78f,0.22f,1.15f); setP(5,0.74f,0.85f,1.15f); setP(6,0.93f,0.60f,1.15f); }
+    else if (p == 3) { setP(11,0.12f,0.22f,1.40f); setP(1,0.88f,0.20f,1.35f); setP(16,0.82f,0.58f,1.25f); setP(3,0.93f,0.42f,1.25f); setP(4,0.93f,0.75f,1.25f); setP(19,0.84f,0.82f,1.15f); setP(2,0.78f,0.22f,1.15f); setP(5,0.74f,0.85f,1.15f); setP(6,0.93f,0.60f,1.15f); }
 }
 void ToolRect(int t, float *x, float *y, float *w, float *h)
 {
     const float u = s_H / 720.0f;
-    const float widths[TOOL_COUNT] = { 62.0f, 62.0f, 130.0f, 120.0f, 105.0f, 105.0f };
-    float total = 0.0f;
+    const float widths[TOOL_COUNT] = { 54.0f, 54.0f, 118.0f, 126.0f, 84.0f, 92.0f, 98.0f, 98.0f };
+    const float gap = 10.0f * u;
+    float total = -gap;
     for (float wd : widths)
-        total += wd * u + 14.0f * u;
+        total += wd * u + gap;
     float cx = (s_W - total) * 0.5f;
     for (int i = 0; i < t; ++i)
-        cx += widths[i] * u + 14.0f * u;
+        cx += widths[i] * u + gap;
     *x = cx;
-    *y = 20.0f * u;
+    *y = 18.0f * u;
     *w = widths[t] * u;
-    *h = 56.0f * u;
+    *h = 54.0f * u;
+}
+
+void CustomDrawerRect(float *dx, float *dy, float *dw, float *dh, float *rh)
+{
+    const float u = s_H / 720.0f;
+    *dw = 470.0f * u;
+    *rh = 42.0f * u;
+    *dh = 52.0f * u + (CUSTOM_COUNT + 3) * (*rh) + 18.0f * u;
+    *dx = (s_W - *dw) * 0.5f;
+    *dy = (s_H - *dh) * 0.5f;
+}
+
+bool HandleCustomDrawerTap(float x, float y)
+{
+    if (!s_customDrawerOpen)
+        return false;
+    float dx, dy, dw, dh, rh;
+    CustomDrawerRect(&dx, &dy, &dw, &dh, &rh);
+    const float u = s_H / 720.0f;
+    if (x < dx || x > dx + dw || y < dy || y > dy + dh)
+    {
+        s_customDrawerOpen = false;
+        return true;
+    }
+    const float rowsY = dy + 48.0f * u;
+    if (y < rowsY)
+    {
+        if (x > dx + dw - 96.0f * u)
+            s_customDrawerOpen = false;
+        return true;
+    }
+    const int row = (int)((y - rowsY) / rh);
+    if (row == 0)
+        Dvar_SetBoolByName("bo1_touch_adsfire", !(bo1_touch_adsfire && bo1_touch_adsfire->current.enabled));
+    else if (row == 1)
+        Dvar_SetBoolByName("bo1_touch_prone", !(bo1_touch_prone && bo1_touch_prone->current.enabled));
+    else if (row == 2)
+        Dvar_SetBoolByName("bo1_touch_sticks", !(bo1_touch_sticks && bo1_touch_sticks->current.enabled));
+    else if (row >= 3 && row < 3 + CUSTOM_COUNT)
+    {
+        const int slot = row - 3;
+        s_customAction[slot] = (s_customAction[slot] + 1) % ACT_COUNT;
+        snprintf(s_customLabel[slot], sizeof(s_customLabel[slot]), "%s", kActionShort[s_customAction[slot]]);
+        s_btnHidden[CUSTOM_START + slot] = false;
+        if (s_customAction[slot] != ACT_NONE)
+            s_selected = CUSTOM_START + slot;
+    }
+    return true;
 }
 
 int ToolAt(float x, float y)
@@ -727,6 +880,8 @@ void EditEvent(const SDL_Event *e, float x, float y)
             s_pinchScale0 = s_place[s_selected].scale;
             return;
         }
+        if (HandleCustomDrawerTap(x, y))
+            return;
         const int tool = ToolAt(x, y);
         if (tool >= 0)
         {
@@ -738,14 +893,30 @@ void EditEvent(const SDL_Event *e, float x, float y)
                 s_inGameProfile = (s_inGameProfile + 1) % 4; ApplyInGameProfile(s_inGameProfile);
                 if (s_inGameProfile == 3) { Dvar_SetBoolByName("bo1_touch_adsfire", true); Dvar_SetBoolByName("bo1_touch_prone", true); Dvar_SetBoolByName("bo1_touch_sticks", true); }
                 s_selected = -1;
-            } else if (tool == TOOL_CODM) {
-                const bool on = !(bo1_touch_adsfire && bo1_touch_adsfire->current.enabled);
-                Dvar_SetBoolByName("bo1_touch_adsfire", on); Dvar_SetBoolByName("bo1_touch_prone", on); Dvar_SetBoolByName("bo1_touch_sticks", on);
+            } else if (tool == TOOL_CUSTOM) {
+                s_customDrawerOpen = !s_customDrawerOpen;
+                s_dragFinger = s_pinchFinger = -1;
+            } else if (tool == TOOL_HIDE) {
+                if (s_selected >= 0 && s_selected < BUTTON_COUNT) {
+                    if (s_selected >= CUSTOM_START)
+                        s_customAction[s_selected - CUSTOM_START] = ACT_NONE;
+                    else
+                        s_btnHidden[s_selected] = !s_btnHidden[s_selected];
+                    s_selected = -1;
+                }
             } else if (tool == TOOL_RESET) { ResetLayout(); s_inGameProfile = 0; s_selected = -1; }
+            else if (tool == TOOL_CANCEL) {
+                s_layoutLoaded = false;
+                LoadLayout();
+                s_editing = false;
+                s_customDrawerOpen = false;
+                s_selected = -1;
+            }
             else
             {
                 SaveLayout();
                 s_editing = false;
+                s_customDrawerOpen = false;
                 s_selected = -1;
             }
             return;
@@ -821,15 +992,37 @@ void BO1Touch_Init()
     bo1_touch_prone = _Dvar_RegisterBool("bo1_touch_prone", true, 1u, "T5Jool: dedicated CODM prone button");
     bo1_touch_deadzone = _Dvar_RegisterFloat("bo1_touch_deadzone", 0.10f, 0.01f, 0.35f, 1u, "T5Jool: stick deadzone");
     bo1_touch_stick_sens = _Dvar_RegisterFloat("bo1_touch_stick_sens", 1.0f, 0.5f, 2.5f, 1u, "T5Jool: stick sensitivity");
+    bo1_touch_cmd1 = _Dvar_RegisterString("bo1_touch_cmd1", "toggle cg_thirdPerson", 1u, "T5Jool: custom button command 1");
+    bo1_touch_cmd2 = _Dvar_RegisterString("bo1_touch_cmd2", "noclip", 1u, "T5Jool: custom button command 2");
 }
 
 bool BO1Touch_HandleEvent(const SDL_Event *e)
 {
     if (!bo1_touch)
         BO1Touch_Init();
+    if (s_editing && (e->type == SDL_KEYDOWN || e->type == SDL_KEYUP))
+    {
+        if (e->key.keysym.scancode == SDL_SCANCODE_AC_BACK || e->key.keysym.sym == SDLK_ESCAPE)
+        {
+            if (e->type == SDL_KEYDOWN)
+            {
+                std::lock_guard<std::recursive_mutex> l(s_lock);
+                if (s_customDrawerOpen)
+                    s_customDrawerOpen = false;
+                else
+                {
+                    s_layoutLoaded = false;
+                    LoadLayout();
+                    s_editing = false;
+                    s_selected = -1;
+                }
+            }
+            return true;
+        }
+    }
     if (e->type != SDL_FINGERDOWN && e->type != SDL_FINGERMOTION && e->type != SDL_FINGERUP)
         return false;
-    std::lock_guard<std::mutex> l(s_lock);
+    std::unique_lock<std::recursive_mutex> l(s_lock);
     const float x = e->tfinger.x * s_W, y = e->tfinger.y * s_H;
     if (s_editing)
     {
@@ -849,6 +1042,12 @@ bool BO1Touch_HandleEvent(const SDL_Event *e)
             const bool wasHidden = s_hidden;
             s_hidden = false;
             const int b = wasHidden ? -1 : MenuButtonAt(x, y);
+            if (b == MENU_PAD_TOGGLE)
+            {
+                s_menuPadFull = !s_menuPadFull;
+                s_menuFingerCount = 0;
+                return true;
+            }
             if (b < 0 || s_menuFingerCount >= 10)
                 return false;
             s_menuFinger[s_menuFingerCount] = e->tfinger.fingerId;
@@ -889,6 +1088,7 @@ bool BO1Touch_HandleEvent(const SDL_Event *e)
         if (e->type == SDL_FINGERDOWN && T5_ModMenu_Covers(x, y))
         {
             s_modFinger = e->tfinger.fingerId;
+            l.unlock();
             T5_ModMenu_Tap(x, y);
             return true;
         }
@@ -940,7 +1140,7 @@ void BO1Touch_FlushLook()
     const Uint64 now = SDL_GetPerformanceCounter();
     const double dt = s_lastFlush ? (double)(now - s_lastFlush) / (double)SDL_GetPerformanceFrequency() : 0.016;
     s_lastFlush = now;
-    std::lock_guard<std::mutex> l(s_lock);
+    std::lock_guard<std::recursive_mutex> l(s_lock);
     if (s_pendX == 0.0f && s_pendY == 0.0f)
         return;
     const float smooth = bo1_touch_smooth ? bo1_touch_smooth->current.value : 0.5f;
@@ -984,7 +1184,7 @@ bool BO1Touch_DropTouchMouse(const SDL_Event *e)
                 SDL_GetWindowSize(w, &ww, &wh);
             if (ww > 0 && wh > 0)
             {
-                std::lock_guard<std::mutex> l(s_lock);
+                std::lock_guard<std::recursive_mutex> l(s_lock);
                 s_menuMouseHeld = MenuButtonAt(e->button.x * s_W / ww, e->button.y * s_H / wh) >= 0;
             }
         }
@@ -1006,7 +1206,7 @@ bool BO1Touch_DropTouchMouse(const SDL_Event *e)
             SDL_GetWindowSize(w, &ww, &wh);
         if (ww > 0 && wh > 0)
         {
-            std::lock_guard<std::mutex> l(s_lock);
+            std::lock_guard<std::recursive_mutex> l(s_lock);
             if (MenuButtonAt(e->motion.x * s_W / ww, e->motion.y * s_H / wh) >= 0)
                 return true;
         }
@@ -1018,9 +1218,10 @@ void BO1Touch_StartEdit()
 {
     if (!bo1_touch)
         BO1Touch_Init();
-    std::lock_guard<std::mutex> l(s_lock);
+    std::lock_guard<std::recursive_mutex> l(s_lock);
     LoadLayout();
     s_editing = true;
+    s_customDrawerOpen = false;
     s_selected = -1;
     s_dragFinger = s_pinchFinger = -1;
     s_fingerCount = 0;
@@ -1033,7 +1234,7 @@ bool BO1Touch_IsEditing()
 
 void BO1Touch_StopEdit()
 {
-    std::lock_guard<std::mutex> l(s_lock);
+    std::lock_guard<std::recursive_mutex> l(s_lock);
     if (s_editing)
         SaveLayout();
     s_editing = false;
@@ -1043,10 +1244,12 @@ void BO1Touch_StopEdit()
 bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
 {
     memset(pad, 0, sizeof(*pad));
+    static unsigned s_lastFingerMask = 0;
+    unsigned curCustomMask = 0;
     if (Enabled() && !s_inGame && s_inMenu && !s_hidden && !s_editing)
     {
         // T5Jool: the menu buttons
-        std::lock_guard<std::mutex> l(s_lock);
+        std::lock_guard<std::recursive_mutex> l(s_lock);
         for (int i = 0; i < s_menuFingerCount; ++i)
         {
             const int b = s_menuHeld[i];
@@ -1060,7 +1263,7 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
     }
     if (!Enabled() || !s_inGame || s_hidden)
         return false;
-    std::lock_guard<std::mutex> l(s_lock);
+    std::lock_guard<std::recursive_mutex> l(s_lock);
     static unsigned s_proneUntil = 0;
     const float stickR = StickRadius();
     for (int i = 0; i < s_fingerCount; ++i)
@@ -1069,14 +1272,43 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
         if (f.role == ROLE_BUTTON)
         {
             const Button &b = s_buttons[f.button];
-            pad->wButtons |= b.xbutton;
-            if (b.trigger == 1)
+            int trig = b.trigger;
+            WORD xbtn = b.xbutton;
+            if (f.button >= CUSTOM_START)
+            {
+                const int slot = f.button - CUSTOM_START;
+                const int act = s_customAction[slot];
+                const unsigned bit = 1u << slot;
+                curCustomMask |= bit;
+                const bool fresh = (s_lastFingerMask & bit) == 0;
+                if (act == ACT_DROP) { trig = 2; s_proneUntil = SDL_GetTicks() + 420; }
+                else if (act == ACT_DIVE) { xbtn |= XINPUT_GAMEPAD_LEFT_THUMB; s_diveUntil = SDL_GetTicks() + 460; }
+                else if (act == ACT_AUTOSPRINT && fresh) { s_autoSprint = !s_autoSprint; }
+                else if (act == ACT_ADSFIRE) { trig = 3; }
+                else if (act == ACT_YY && fresh) { s_yyUntil = SDL_GetTicks() + 140; xbtn |= XINPUT_GAMEPAD_Y; }
+                else if (act == ACT_MELEE) { xbtn |= XINPUT_GAMEPAD_RIGHT_THUMB; }
+                else if (act == ACT_JOOL && fresh) { T5_ModMenu_Toggle(); }
+                else if (act == ACT_CMD1 && fresh && bo1_touch_cmd1 && bo1_touch_cmd1->current.string[0])
+                {
+                    char cmd[256];
+                    snprintf(cmd, sizeof(cmd), "%s\n", bo1_touch_cmd1->current.string);
+                    Cbuf_AddText(0, cmd);
+                }
+                else if (act == ACT_CMD2 && fresh && bo1_touch_cmd2 && bo1_touch_cmd2->current.string[0])
+                {
+                    char cmd[256];
+                    snprintf(cmd, sizeof(cmd), "%s\n", bo1_touch_cmd2->current.string);
+                    Cbuf_AddText(0, cmd);
+                }
+            }
+            pad->wButtons |= xbtn;
+            if (trig == 1)
                 pad->bLeftTrigger = 255;
-            if (b.trigger == 2)
+            if (trig == 2)
                 pad->bRightTrigger = 255;
-            if (b.trigger == 4)
+            if (trig == 4)
                 s_proneUntil = SDL_GetTicks() + 420;
-            if (b.trigger == 3)
+            if (trig == 3)
             {
                 // aim first, fire after the first part of the raise so the shots go down the sights
                 constexpr unsigned kAdsFireDelayMs = 140;
@@ -1115,6 +1347,16 @@ bool BO1Touch_GetPad(XINPUT_GAMEPAD *pad)
             pad->sThumbLY = (SHORT)(-vy * 32767.0f);
         }
     }
+    s_lastFingerMask = curCustomMask;
+    if (s_autoSprint) { if (pad->sThumbLY < 26000) pad->sThumbLY = 32767; pad->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB; }
+    if (s_diveUntil && (int)(s_diveUntil - SDL_GetTicks()) > 0) {
+        if (pad->sThumbLY < 26000) pad->sThumbLY = 32767;
+        pad->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
+        if ((int)(s_diveUntil - SDL_GetTicks()) < 390) pad->wButtons |= XINPUT_GAMEPAD_B;
+    } else s_diveUntil = 0;
+    if (s_yyUntil && (int)(s_yyUntil - SDL_GetTicks()) > 0) {
+        if ((int)(s_yyUntil - SDL_GetTicks()) < 55) pad->wButtons |= XINPUT_GAMEPAD_Y;
+    } else s_yyUntil = 0;
     if (s_proneUntil && (int)(s_proneUntil - SDL_GetTicks()) > 0) pad->wButtons |= XINPUT_GAMEPAD_B; else s_proneUntil = 0;
     return true;
 }
@@ -1146,10 +1388,12 @@ void DrawMenuButtons()
     const float glowOn[4] = { 1.0f, 0.3f, 0.2f, clampA * 0.6f };
     const float edge[4] = { 1.0f, 1.0f, 1.0f, alpha * 0.55f };
     const float text[4] = { 1.0f, 1.0f, 1.0f, clampA };
-    std::lock_guard<std::mutex> l(s_lock);
+    std::lock_guard<std::recursive_mutex> l(s_lock);
     for (int i = 0; i < MENU_BUTTON_COUNT; ++i)
     {
-        bool pressed = false;
+        if (!MenuButtonShown(i))
+            continue;
+        bool pressed = (i == MENU_PAD_TOGGLE && s_menuPadFull);
         for (int f = 0; f < s_menuFingerCount; ++f)
             pressed |= s_menuHeld[f] == i;
         float cx, cy, r;
@@ -1186,7 +1430,8 @@ void EnsureTextures()
                                                  "t5jool_touch_crouch", "t5jool_touch_switch", "t5jool_touch_knife", "t5jool_touch_nade",
                                                  "t5jool_touch_tact", "t5jool_touch_pause", "t5jool_touch_score",
                                                  "t5jool_touch_up", "t5jool_touch_down", "t5jool_touch_left", "t5jool_touch_right",
-                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3", "t5jool_touch_prone" };
+                                                 "t5jool_touch_adsfire", "t5jool_touch_l3", "t5jool_touch_r3", "t5jool_touch_prone",
+                                                 "t5jool_touch_custom" };
         for (int i = 0; i < ICON_COUNT; ++i)
             s_icons[i].image = MakeImage(TEX_ICON, i, names[i]);
 }
@@ -1235,7 +1480,7 @@ void BO1Touch_Draw(int localClientNum)
                           && (state == CA_DISCONNECTED || state == CA_ACTIVE);
         if (menu != s_inMenu)
         {
-            std::lock_guard<std::mutex> l(s_lock);
+            std::lock_guard<std::recursive_mutex> l(s_lock);
             s_inMenu = menu;
             s_menuFingerCount = 0;
         }
@@ -1244,7 +1489,7 @@ void BO1Touch_Draw(int localClientNum)
     {
         Com_Printf(0, "T5Jool touch: %s (catcher 0x%x)\n", inGame ? "in partita" : "spenti",
                    (unsigned)CL_GetLocalClientUIGlobals(localClientNum)->keyCatchers);
-        std::lock_guard<std::mutex> l(s_lock);
+        std::lock_guard<std::recursive_mutex> l(s_lock);
         s_inGame = inGame;
         s_fingerCount = 0;
     }
@@ -1252,7 +1497,7 @@ void BO1Touch_Draw(int localClientNum)
         s_layoutLoaded = false;   // another mode: its own layout
     if (!s_layoutLoaded)
     {
-        std::lock_guard<std::mutex> l(s_lock);
+        std::lock_guard<std::recursive_mutex> l(s_lock);
         LoadLayout();
     }
     const bool menuButtons = !s_inGame && !s_editing && s_inMenu && Enabled() && !s_hidden && s_W > 0.0f && s_H > 0.0f;
@@ -1275,7 +1520,7 @@ void BO1Touch_Draw(int localClientNum)
     const float icon[4] = { 1.0f, 1.0f, 1.0f, clampA };
     const float u = U();
 
-    std::lock_guard<std::mutex> l(s_lock);
+    std::lock_guard<std::recursive_mutex> l(s_lock);
     if (s_editing)
     {
         // sfondo scuro, tutti i comandi, quello selezionato evidenziato, barra in alto
@@ -1298,9 +1543,16 @@ void BO1Touch_Draw(int localClientNum)
             Circle(ring, cx, cy, r, i == s_selected ? edgeFire : eedge);
             if (i < BUTTON_COUNT) {
                 Circle(Mat(s_icons[s_buttons[i].icon], "t5jool_touch_icon"), cx, cy, r, eicon);
-                if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE) {
+                if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE || s_buttons[i].icon == ICON_CUSTOM) {
                     static Font_s *efont; if (!efont) efont = R_RegisterFont("fonts/normalFont", 0);
-                    if (efont) { const char *elbl = s_buttons[i].icon == ICON_L3 ? "L3" : s_buttons[i].icon == ICON_R3 ? "R3" : "PRN"; const int efh = R_TextHeight(efont); const float epx = 0.75f * r, esc = efh > 0 ? epx / (float)efh : 1.0f; const float etw = (float)R_TextWidth(elbl, 0x7FFFFFFF, efont) * esc; R_AddCmdDrawText((char *)elbl, 0x7FFFFFFF, efont, cx - etw * 0.5f, cy + epx * 0.38f, esc, esc, 0.0f, eicon, 0); }
+                    if (efont) {
+                        const char *elbl = s_buttons[i].icon == ICON_CUSTOM ? s_customLabel[i - CUSTOM_START]
+                            : (s_buttons[i].icon == ICON_L3 ? "L3" : s_buttons[i].icon == ICON_R3 ? "R3" : "PRN");
+                        const int efh = R_TextHeight(efont);
+                        const float epx = (strlen(elbl) > 3 ? 0.52f : 0.72f) * r, esc = efh > 0 ? epx / (float)efh : 1.0f;
+                        const float etw = (float)R_TextWidth(elbl, 0x7FFFFFFF, efont) * esc;
+                        R_AddCmdDrawText((char *)elbl, 0x7FFFFFFF, efont, cx - etw * 0.5f, cy + epx * 0.38f, esc, esc, 0.0f, eicon, 0);
+                    }
                 }
             }
             else
@@ -1314,8 +1566,9 @@ void BO1Touch_Draw(int localClientNum)
         {
             float tx, ty, tw, th;
             ToolRect(t, &tx, &ty, &tw, &th);
-            const bool off = (t == TOOL_SMALLER || t == TOOL_BIGGER) && s_selected < 0;
-            const float bg[4] = { t == TOOL_DONE ? 0.87f : 0.1f, t == TOOL_DONE ? 0.2f : 0.1f, t == TOOL_DONE ? 0.16f : 0.11f, off ? 0.4f : 0.92f };
+            const bool off = ((t == TOOL_SMALLER || t == TOOL_BIGGER || t == TOOL_HIDE) && s_selected < 0) || (t == TOOL_HIDE && s_selected == BUTTON_COUNT);
+            const bool hi = (t == TOOL_DONE) || (t == TOOL_CUSTOM && s_customDrawerOpen);
+            const float bg[4] = { hi ? 0.87f : 0.1f, hi ? 0.2f : 0.1f, hi ? 0.16f : 0.11f, off ? 0.4f : 0.92f };
             if (white)
                 R_AddCmdDrawStretchPic(tx, ty, tw, th, 0.0f, 0.0f, 1.0f, 1.0f, bg, white);
             if (font)
@@ -1332,12 +1585,66 @@ void BO1Touch_Draw(int localClientNum)
         }
         if (font)
         {
-            const char *hint = "Drag to move  -  pinch or -/+ to resize  -  Done to save";
+            const char *hint = s_customDrawerOpen ? "Tap rows to toggle buttons or cycle custom actions"
+                                                  : "Drag to move  -  pinch or -/+ to resize  -  Custom+ for buttons  -  Done to save";
             const int fh = R_TextHeight(font);
-            const float px = 22.0f * uu, sc = fh > 0 ? px / (float)fh : 1.0f;
+            const float px = 21.0f * uu, sc = fh > 0 ? px / (float)fh : 1.0f;
             const float textW = (float)R_TextWidth(hint, 0x7FFFFFFF, font) * sc;
             const float tc[4] = { 1.0f, 1.0f, 1.0f, 0.85f };
-            R_AddCmdDrawText((char *)hint, 0x7FFFFFFF, font, (s_W - textW) * 0.5f, 110.0f * uu, sc, sc, 0.0f, tc, 0);
+            R_AddCmdDrawText((char *)hint, 0x7FFFFFFF, font, (s_W - textW) * 0.5f, 102.0f * uu, sc, sc, 0.0f, tc, 0);
+        }
+        if (s_customDrawerOpen && white)
+        {
+            float dx, dy, dw, dh, rh;
+            CustomDrawerRect(&dx, &dy, &dw, &dh, &rh);
+            const float panel[4] = { 0.06f, 0.06f, 0.07f, 0.96f };
+            const float headBg[4] = { 0.14f, 0.10f, 0.10f, 0.98f };
+            const float lineC[4] = { 0.87f, 0.2f, 0.16f, 0.95f };
+            const float rowAlt[4] = { 0.10f, 0.10f, 0.11f, 0.95f };
+            const float txt[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+            const float dim[4] = { 0.65f, 0.65f, 0.68f, 0.95f };
+            R_AddCmdDrawStretchPic(dx, dy, dw, dh, 0.0f, 0.0f, 1.0f, 1.0f, panel, white);
+            R_AddCmdDrawStretchPic(dx, dy, dw, 44.0f * uu, 0.0f, 0.0f, 1.0f, 1.0f, headBg, white);
+            R_AddCmdDrawStretchPic(dx, dy + 44.0f * uu, dw, 2.0f * uu, 0.0f, 0.0f, 1.0f, 1.0f, lineC, white);
+            if (font)
+            {
+                const int fh = R_TextHeight(font);
+                const float px = 22.0f * uu, sc = fh > 0 ? px / (float)fh : 1.0f;
+                R_AddCmdDrawText((char *)"CUSTOM BUTTONS & TOGGLES", 0x7FFFFFFF, font, dx + 16.0f * uu, dy + 31.0f * uu, sc, sc, 0.0f, txt, 0);
+                R_AddCmdDrawText((char *)"Close", 0x7FFFFFFF, font, dx + dw - 76.0f * uu, dy + 31.0f * uu, sc, sc, 0.0f, lineC, 0);
+                const float rowsY = dy + 48.0f * uu;
+                const char *fixNames[3] = { "AIM + FIRE Button", "Dedicated PRONE Button", "L3 + R3 Stick Buttons" };
+                const bool fixOn[3] = {
+                    bo1_touch_adsfire && bo1_touch_adsfire->current.enabled,
+                    bo1_touch_prone && bo1_touch_prone->current.enabled,
+                    bo1_touch_sticks && bo1_touch_sticks->current.enabled
+                };
+                for (int r = 0; r < 3 + CUSTOM_COUNT; ++r)
+                {
+                    const float ry = rowsY + r * rh;
+                    if (r & 1)
+                        R_AddCmdDrawStretchPic(dx + 4.0f * uu, ry, dw - 8.0f * uu, rh - 2.0f * uu, 0.0f, 0.0f, 1.0f, 1.0f, rowAlt, white);
+                    char left[64], right[48];
+                    bool active = false;
+                    if (r < 3)
+                    {
+                        snprintf(left, sizeof(left), "%s", fixNames[r]);
+                        snprintf(right, sizeof(right), "%s", fixOn[r] ? "ON" : "OFF");
+                        active = fixOn[r];
+                    }
+                    else
+                    {
+                        const int slot = r - 3;
+                        const int act = s_customAction[slot];
+                        snprintf(left, sizeof(left), "Custom Slot %d", slot + 1);
+                        snprintf(right, sizeof(right), "%s", kActionDesc[act]);
+                        active = act != ACT_NONE;
+                    }
+                    R_AddCmdDrawText(left, 0x7FFFFFFF, font, dx + 16.0f * uu, ry + rh * 0.68f, sc, sc, 0.0f, txt, 0);
+                    const float rw = (float)R_TextWidth(right, 0x7FFFFFFF, font) * sc;
+                    R_AddCmdDrawText(right, 0x7FFFFFFF, font, dx + dw - rw - 16.0f * uu, ry + rh * 0.68f, sc, sc, 0.0f, active ? lineC : dim, 0);
+                }
+            }
         }
         return;
     }
@@ -1357,16 +1664,17 @@ void BO1Touch_Draw(int localClientNum)
         Circle(ring, cx, cy, rr, (s_buttons[i].icon == ICON_FIRE || s_buttons[i].icon == ICON_ADSFIRE) && !pressed ? edgeFire : edge);
         Material *im = Mat(s_icons[s_buttons[i].icon], "t5jool_touch_icon");
         Circle(im, cx, cy, rr, icon);
-        if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE)
+        if (s_buttons[i].icon == ICON_L3 || s_buttons[i].icon == ICON_R3 || s_buttons[i].icon == ICON_PRONE || s_buttons[i].icon == ICON_CUSTOM)
         {
             static Font_s *font;
             if (!font)
                 font = R_RegisterFont("fonts/normalFont", 0);
             if (font)
             {
-                const char *label = s_buttons[i].icon == ICON_L3 ? "L3" : s_buttons[i].icon == ICON_R3 ? "R3" : "PRN";
+                const char *label = s_buttons[i].icon == ICON_CUSTOM ? s_customLabel[i - CUSTOM_START]
+                    : (s_buttons[i].icon == ICON_L3 ? "L3" : s_buttons[i].icon == ICON_R3 ? "R3" : "PRN");
                 const int fh = R_TextHeight(font);
-                const float px = 0.75f * rr, sc = fh > 0 ? px / (float)fh : 1.0f;
+                const float px = (strlen(label) > 3 ? 0.52f : 0.72f) * rr, sc = fh > 0 ? px / (float)fh : 1.0f;
                 const float tw = (float)R_TextWidth(label, 0x7FFFFFFF, font) * sc;
                 R_AddCmdDrawText((char *)label, 0x7FFFFFFF, font, cx - tw * 0.5f, cy + px * 0.38f, sc, sc, 0.0f, icon, 0);
             }
